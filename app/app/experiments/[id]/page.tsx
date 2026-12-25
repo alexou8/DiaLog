@@ -15,6 +15,10 @@ import { PlanDetails } from '@/components/experiments/PlanDetails';
 import { PlanPairs } from '@/components/experiments/PlanPairs';
 
 export const metadata: Metadata = { title: 'Your experiment' };
+// No loading.tsx in app/app/experiments, on purpose. In a production build of
+// Next 15.5 its Suspense boundary, sitting above this route, left the answer
+// buttons below pending for ever: the action was saved and the refreshed page
+// arrived, but was never shown. tests/e2e/experiments.spec.ts covers it.
 export const dynamic = 'force-dynamic';
 
 export default async function ExperimentPage({ params }: { params: Promise<{ id: string }> }) {

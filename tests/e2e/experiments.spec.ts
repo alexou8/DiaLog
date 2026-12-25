@@ -97,8 +97,13 @@ async function checkPage(page: Page, label: string) {
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow, `${label}: horizontal overflow`).toBeLessThanOrEqual(0);
-  const text = await page.locator('main').innerText();
-  expect(findUnsafeLanguage(text), label).toEqual([]);
+  // Line by line: the filter folds line breaks, and a button followed by the
+  // next section's heading is not a sentence anyone wrote.
+  const lines = (await page.locator('main').innerText()).split('\n');
+  expect(
+    lines.filter((line) => findUnsafeLanguage(line).length > 0),
+    label,
+  ).toEqual([]);
 }
 
 test.afterAll(async () => {
@@ -220,7 +225,9 @@ test('a finished experiment opens once, with a chart, a table and every day acco
 }) => {
   const { userId, statePath } = await account('result');
   const id = await startedDaysAgo(userId, 14, 6);
-  const context = await browser.newContext({ storageState: statePath });
+  // Reduced motion, so the contrast check after the theme change below does not
+  // measure a colour half way through its transition.
+  const context = await browser.newContext({ storageState: statePath, reducedMotion: 'reduce' });
   const page = await context.newPage();
 
   await page.goto(`/app/experiments/${id}`);
