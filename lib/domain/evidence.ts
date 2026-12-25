@@ -67,7 +67,24 @@ export interface ComparisonEvidence {
 }
 
 /**
- * Grades a two-group comparison.
+ * What stopped a comparison from being graded on sample size alone.
+ *   - `noise`: the difference is not distinguishable from zero;
+ *   - `negligible`: it is distinguishable, but too small to matter.
+ */
+export type GradeCap = 'noise' | 'negligible';
+
+export interface ComparisonGrade {
+  level: EvidenceLevel;
+  /** The number actually held against the thresholds: twice the smaller group. */
+  gradedSampleSize: number;
+  /** The level that sample size would earn if the difference were beyond doubt. */
+  levelBySize: EvidenceLevel;
+  /** Set only when the cap changed the level. */
+  cappedBy: GradeCap | null;
+}
+
+/**
+ * Grades a two-group comparison, and says how it got there.
  *
  * `gradeEvidence(nA + nB)` used to label a comparison "Consistent pattern"
  * at n=40 even when one group had 2 observations, and regardless of whether
@@ -80,18 +97,34 @@ export interface ComparisonEvidence {
  *     statistically distinguishable (p < COMPARISON_ALPHA, i.e. its 95%
  *     confidence interval excludes zero) and not negligible in size
  *     (|d| >= MIN_MEANINGFUL_EFFECT_SIZE).
+ *
+ * The working is returned alongside the level so a screen that explains a
+ * grade reads the same decision rather than re-deriving it.
  */
+export function explainComparisonGrade(
+  comparison: ComparisonEvidence,
+  analysis: keyof typeof EVIDENCE_THRESHOLDS | string,
+): ComparisonGrade {
+  const gradedSampleSize = 2 * Math.min(comparison.nA, comparison.nB);
+  const levelBySize = gradeEvidence(gradedSampleSize, analysis);
+  const distinguishable = comparison.pValue !== null && comparison.pValue < COMPARISON_ALPHA;
+  const meaningful =
+    comparison.effectSize !== null && Math.abs(comparison.effectSize) >= MIN_MEANINGFUL_EFFECT_SIZE;
+  const level = distinguishable && meaningful ? levelBySize : minLevel(levelBySize, 'EARLY');
+  return {
+    level,
+    gradedSampleSize,
+    levelBySize,
+    cappedBy: level === levelBySize ? null : distinguishable ? 'negligible' : 'noise',
+  };
+}
+
+/** The level from `explainComparisonGrade`, for callers that only need the grade. */
 export function gradeComparisonEvidence(
   comparison: ComparisonEvidence,
   analysis: keyof typeof EVIDENCE_THRESHOLDS | string,
 ): EvidenceLevel {
-  const smaller = Math.min(comparison.nA, comparison.nB);
-  const bySize = gradeEvidence(2 * smaller, analysis);
-  if (bySize === 'INSUFFICIENT') return bySize;
-  const distinguishable = comparison.pValue !== null && comparison.pValue < COMPARISON_ALPHA;
-  const meaningful =
-    comparison.effectSize !== null && Math.abs(comparison.effectSize) >= MIN_MEANINGFUL_EFFECT_SIZE;
-  return distinguishable && meaningful ? bySize : minLevel(bySize, 'EARLY');
+  return explainComparisonGrade(comparison, analysis).level;
 }
 
 export const EVIDENCE_LABELS: Record<EvidenceLevel, { label: string; description: string }> = {

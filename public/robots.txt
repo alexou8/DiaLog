@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /$
+Allow: /demo
 Allow: /about
 Allow: /privacy
 Allow: /terms

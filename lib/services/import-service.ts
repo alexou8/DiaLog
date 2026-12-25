@@ -8,25 +8,11 @@
  */
 import type { DataSource, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
-import { isValidTimeZone } from '@/lib/domain/time';
-import { dedupeKeyedRecords, keyRecord, type KeyedRecord } from '@/lib/import/dedupe';
-import { detectConnector } from '@/lib/import/connectors/registry';
-import { ImportLimitError, MAX_IMPORT_BYTES, fileTooLargeMessage } from '@/lib/import/limits';
-import { enforceStorageConstraints } from '@/lib/import/normalize';
-import { parseFile } from '@/lib/import/parse';
-import { buildImportSummary, type ImportSummary } from '@/lib/import/summary';
+import type { KeyedRecord } from '@/lib/import/dedupe';
+import { planImport, readImportFile, type PreparedImport } from '@/lib/import/pipeline';
 import type { NormalizedRecord } from '@/lib/import/types';
 
-export interface PreparedImport {
-  connectorId: string;
-  connectorName: string;
-  summary: ImportSummary;
-  fresh: KeyedRecord[];
-  /** A handful of records shown to the user as a preview before committing. */
-  preview: NormalizedRecord[];
-}
-
-export class ImportError extends Error {}
+export { ImportError, type PreparedImport } from '@/lib/import/pipeline';
 
 /** Parse and analyse an uploaded file without writing anything. */
 export async function prepareImport(params: {
@@ -36,73 +22,8 @@ export async function prepareImport(params: {
   bytes: ArrayBuffer;
   timezone: string;
 }): Promise<PreparedImport> {
-  if (params.bytes.byteLength === 0) {
-    throw new ImportError(
-      'That file is empty. Please check you exported the right file and try again.',
-    );
-  }
-  if (params.bytes.byteLength > MAX_IMPORT_BYTES) {
-    throw new ImportError(fileTooLargeMessage());
-  }
-  // Checked here rather than per row: an unrecognised zone used to be read
-  // silently as UTC, shifting every imported reading by the zone's offset.
-  if (!isValidTimeZone(params.timezone)) {
-    throw new ImportError(
-      'Your time zone setting is not recognised, so imported times could not be placed correctly. Please choose your time zone again in Settings, then retry the import.',
-    );
-  }
-
-  let parsedFile;
-  try {
-    parsedFile = await parseFile(params.filename, params.mimeType, Buffer.from(params.bytes));
-  } catch (error) {
-    throw importErrorFor(error);
-  }
-
-  const detection = detectConnector(parsedFile);
-  if (!detection) {
-    throw new ImportError(
-      'DiaLog could not recognise the layout of that file. The supported formats are listed on this page. A plain CSV with a date column and a glucose column always works.',
-    );
-  }
-
-  // The backstop runs on every connector's output, so no connector can send a
-  // value Prisma or Postgres would refuse (which fails the whole commit).
-  const parseResult = enforceStorageConstraints(
-    await detection.connector.parse(parsedFile, { timezone: params.timezone }),
-  );
-
-  const keyed = parseResult.records.map(keyRecord);
-  const existing = await existingKeysFor(params.userId, keyed);
-  const dedupe = dedupeKeyedRecords(keyed, existing);
-
-  return {
-    connectorId: detection.connector.id,
-    connectorName: detection.connector.name,
-    summary: buildImportSummary(parseResult, dedupe),
-    fresh: dedupe.fresh,
-    preview: dedupe.fresh.slice(0, 5).map((entry) => entry.record),
-  };
-}
-
-/** Maps a parse failure to the message the user sees. Never echoes file contents. */
-function importErrorFor(error: unknown): ImportError {
-  if (error instanceof ImportLimitError) {
-    switch (error.reason) {
-      case 'FILE_TOO_LARGE':
-        return new ImportError(fileTooLargeMessage());
-      case 'WORKBOOK_TOO_LARGE':
-        // The limit's own message is fixed, user-facing copy.
-        return new ImportError(error.message);
-      case 'UNSAFE_XML':
-        return new ImportError(
-          'That XML file declares entities or an external DTD, which DiaLog does not accept because they can be used to exhaust memory. Exports from Apple Health and other supported apps do not need them.',
-        );
-    }
-  }
-  return new ImportError(
-    'DiaLog could not read that file. It may be corrupted, or it may be a format DiaLog does not understand yet.',
-  );
+  const read = await readImportFile(params);
+  return planImport(read, await existingKeysFor(params.userId, read.keyed));
 }
 
 /** Keys per `IN (...)` query; well under Postgres' bind-parameter limit. */
