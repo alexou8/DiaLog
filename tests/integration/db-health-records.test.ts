@@ -5,9 +5,13 @@ import {
   isDeletableRecordType,
   loadAnalyticsWindow,
   pageGlucose,
+  recentExercise,
+  recentGlucose,
+  recentMeals,
   recordCounts,
   RECORD_TYPES,
 } from '@/lib/db/health-records';
+import { happenedBy } from '@/lib/domain/when';
 import { prisma, createTestUser, deleteTestUser } from './test-helpers';
 
 const createdUserIds: string[] = [];
@@ -422,5 +426,52 @@ describe('pageGlucose cursor', () => {
 
     const unknown = await pageGlucose({ userId: mine.id, take: 10, cursor: 'not-a-real-id' });
     expect(unknown.rows.map((r) => r.id)).toEqual(firstPage.rows.map((r) => r.id));
+  });
+});
+
+describe('recent-record queries and future timestamps', () => {
+  it('leaves out records that have not happened yet, across local midnight', async () => {
+    const { user } = await createTestUser('recent-future');
+    createdUserIds.push(user.id);
+    // 23:59 in Toronto. An import may legally carry rows up to 24 h ahead.
+    const now = new Date('2026-08-25T03:59:00Z');
+    const minutes = (n: number) => new Date(now.getTime() + n * 60_000);
+
+    for (const [offset, valueMgdl] of [
+      [-90, 101],
+      [1, 102], // inside the tolerance the entry forms allow
+      [2, 103], // tomorrow, two minutes from now
+      [600, 104],
+    ] as const) {
+      await prisma.glucoseReading.create({
+        data: { userId: user.id, takenAt: minutes(offset), valueMgdl, dedupeKey: `f-${offset}` },
+      });
+      await prisma.meal.create({
+        data: {
+          userId: user.id,
+          takenAt: minutes(offset),
+          description: `meal ${valueMgdl}`,
+          mealType: 'OTHER',
+          dedupeKey: `m-${offset}`,
+        },
+      });
+      await prisma.exerciseSession.create({
+        data: {
+          userId: user.id,
+          takenAt: minutes(offset),
+          activity: `walk ${valueMgdl}`,
+          durationMin: 10,
+          dedupeKey: `e-${offset}`,
+        },
+      });
+    }
+
+    const args = { userId: user.id, upTo: happenedBy(now), take: 5 };
+    expect((await recentGlucose(args)).map((r) => r.valueMgdl)).toEqual([102, 101]);
+    expect((await recentMeals(args)).map((r) => r.description)).toEqual(['meal 102', 'meal 101']);
+    expect((await recentExercise(args)).map((r) => r.activity)).toEqual(['walk 102', 'walk 101']);
+    // Nothing is lost: once their time comes, they are the most recent.
+    const later = await recentGlucose({ ...args, upTo: happenedBy(minutes(600)) });
+    expect(later[0]?.valueMgdl).toBe(104);
   });
 });

@@ -11,7 +11,9 @@ import {
 import { prisma } from '@/lib/db/prisma';
 import { classifyGlucose } from '@/lib/domain/thresholds';
 import { formatGlucose, unitLabel } from '@/lib/domain/units';
-import { dayKeyInZone, startOfDayInZone } from '@/lib/domain/time';
+import { startOfDayInZone } from '@/lib/domain/time';
+import { happenedBy, makeWhenFormatter } from '@/lib/domain/when';
+import { recentExercise, recentGlucose, recentMeals } from '@/lib/db/health-records';
 import {
   Badge,
   ButtonLink,
@@ -70,45 +72,13 @@ async function hasAnyRecords(userId: string): Promise<boolean> {
   return others.some((row) => row !== null);
 }
 
+/** One "now" per request, so every section applies the same cut-off. */
+const requestNow = cache(() => new Date());
+
 /** Shared by the "most recent" and "latest readings" sections: one query per request. */
 const loadRecentReadings = cache((userId: string) =>
-  prisma.glucoseReading.findMany({
-    where: { userId },
-    orderBy: { takenAt: 'desc' },
-    take: 5,
-    select: { id: true, takenAt: true, valueMgdl: true, context: true, note: true },
-  }),
+  recentGlucose({ userId, upTo: happenedBy(requestNow()), take: 5 }),
 );
-
-/**
- * "today at 2:05 p.m." / "yesterday at 9:14 a.m." / "3 days ago (Mon, Oct 7,
- * 9:14 a.m.)". A bare clock time made a reading from last week look like one
- * from this morning, and the day is what tells you whether to trust the
- * number. Days are compared as calendar days in the user's zone, not as
- * 24-hour spans, so 11 p.m. last night is still "yesterday" at 1 a.m.
- */
-function makeWhenFormatter(locale: string, timeZone: string) {
-  const time = new Intl.DateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' });
-  const dateTime = new Intl.DateTimeFormat(locale, {
-    timeZone,
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-  return (when: Date, now: Date): string => {
-    const days = Math.round(
-      (Date.parse(`${dayKeyInZone(now, timeZone)}T00:00:00Z`) -
-        Date.parse(`${dayKeyInZone(when, timeZone)}T00:00:00Z`)) /
-        86_400_000,
-    );
-    // Zero or negative: a device clock slightly ahead of ours is still "today".
-    if (days <= 0) return `today at ${time.format(when)}`;
-    if (days === 1) return `yesterday at ${time.format(when)}`;
-    return `${days} days ago (${dateTime.format(when)})`;
-  };
-}
 
 export default async function HomePage() {
   const user = await requireOnboardedUser();
@@ -167,27 +137,18 @@ async function TodaySection({ user }: { user: CurrentUser }) {
   const { profile } = user;
   const { locale, timezone, glucoseUnit: unit } = profile;
   const range = { lowMgdl: profile.targetLowMgdl, highMgdl: profile.targetHighMgdl };
-  const now = new Date();
+  const now = requestNow();
+  const upTo = happenedBy(now);
 
-  const [recentReadings, readingsToday, recentMeals, recentExercise] = await Promise.all([
+  const [recentReadings, readingsToday, meals, activity] = await Promise.all([
     loadRecentReadings(user.id),
     // Bounded by the user's own midnight. This used to filter the five most
     // recent rows, so a day with eight readings was reported as five.
     prisma.glucoseReading.count({
-      where: { userId: user.id, takenAt: { gte: startOfDayInZone(now, timezone), lte: now } },
+      where: { userId: user.id, takenAt: { gte: startOfDayInZone(now, timezone), lte: upTo } },
     }),
-    prisma.meal.findMany({
-      where: { userId: user.id },
-      orderBy: { takenAt: 'desc' },
-      take: 3,
-      select: { id: true, takenAt: true, description: true, mealType: true, carbsG: true },
-    }),
-    prisma.exerciseSession.findMany({
-      where: { userId: user.id },
-      orderBy: { takenAt: 'desc' },
-      take: 3,
-      select: { id: true, takenAt: true, activity: true, durationMin: true },
-    }),
+    recentMeals({ userId: user.id, upTo, take: 3 }),
+    recentExercise({ userId: user.id, upTo, take: 3 }),
   ]);
 
   const latest = recentReadings[0];
@@ -259,7 +220,7 @@ async function TodaySection({ user }: { user: CurrentUser }) {
         <div className="mt-6 grid gap-6 sm:grid-cols-2">
           <div>
             <h3 className="text-sm font-semibold">Recent meals</h3>
-            {recentMeals.length === 0 ? (
+            {meals.length === 0 ? (
               <p className="mt-1 text-sm">
                 Nothing logged.{' '}
                 <Link href="/app/meals/new" className="underline underline-offset-4">
@@ -268,7 +229,7 @@ async function TodaySection({ user }: { user: CurrentUser }) {
               </p>
             ) : (
               <ul className="mt-1 space-y-1 text-sm">
-                {recentMeals.map((meal) => (
+                {meals.map((meal) => (
                   <li key={meal.id}>
                     {meal.description}
                     <span className="text-ink-muted">
@@ -283,7 +244,7 @@ async function TodaySection({ user }: { user: CurrentUser }) {
           </div>
           <div>
             <h3 className="text-sm font-semibold">Recent activity</h3>
-            {recentExercise.length === 0 ? (
+            {activity.length === 0 ? (
               <p className="mt-1 text-sm">
                 Nothing logged.{' '}
                 <Link href="/app/activity/new" className="underline underline-offset-4">
@@ -292,7 +253,7 @@ async function TodaySection({ user }: { user: CurrentUser }) {
               </p>
             ) : (
               <ul className="mt-1 space-y-1 text-sm">
-                {recentExercise.map((session) => (
+                {activity.map((session) => (
                   <li key={session.id}>
                     {session.activity}
                     <span className="text-ink-muted">

@@ -134,6 +134,43 @@ export function moodsInWindow({ userId, from, to }: WindowArgs) {
   });
 }
 
+interface RecentArgs {
+  userId: string;
+  /** Records timestamped after this have not happened yet; see `happenedBy`. */
+  upTo: Date;
+  take: number;
+}
+
+/** The newest readings that have already happened, newest first. */
+export function recentGlucose({ userId, upTo, take }: RecentArgs) {
+  return prisma.glucoseReading.findMany({
+    where: { userId, takenAt: { lte: upTo } },
+    orderBy: { takenAt: 'desc' },
+    take,
+    select: { id: true, takenAt: true, valueMgdl: true, context: true, note: true },
+  });
+}
+
+/** The newest meals that have already happened, newest first. */
+export function recentMeals({ userId, upTo, take }: RecentArgs) {
+  return prisma.meal.findMany({
+    where: { userId, takenAt: { lte: upTo } },
+    orderBy: { takenAt: 'desc' },
+    take,
+    select: { id: true, takenAt: true, description: true, mealType: true, carbsG: true },
+  });
+}
+
+/** The newest activity that has already started, newest first. */
+export function recentExercise({ userId, upTo, take }: RecentArgs) {
+  return prisma.exerciseSession.findMany({
+    where: { userId, takenAt: { lte: upTo } },
+    orderBy: { takenAt: 'desc' },
+    take,
+    select: { id: true, takenAt: true, activity: true, durationMin: true },
+  });
+}
+
 /**
  * Everything the analytics engine needs for a window, in one round trip.
  * Deliberately selects only the columns the analysis uses — notes and raw
