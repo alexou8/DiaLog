@@ -506,7 +506,7 @@ export function RadioCards<T extends string>({
               // The error summary links here, to the first option.
               id={index === 0 && ctx ? ctx.fieldId(name) : undefined}
               defaultChecked={selected === option.value}
-              className="mt-1 h-5 w-5 accent-[var(--color-brand)]"
+              className="mt-1 h-5 w-5 shrink-0 accent-[var(--color-brand)]"
             />
             <span>
               <span className="block font-semibold">{option.label}</span>
@@ -529,14 +529,23 @@ export function Checkbox({
   description,
   defaultChecked,
   value,
+  required,
 }: {
   name: string;
   label: string;
   description?: string;
   defaultChecked?: boolean;
   value?: string;
+  /**
+   * For a box that must be ticked. Gives it the id the error summary links to
+   * and shows its error; leave it off for a group of boxes sharing a name.
+   */
+  required?: boolean;
 }) {
   const ctx = useContext(FormContext);
+  const generated = useId();
+  const id = required ? (ctx?.fieldId(name) ?? generated) : undefined;
+  const error = required ? contextError(ctx, name) : undefined;
   const values = ctx?.state?.values;
   // After an echoed failure, a box that is missing from the submission was
   // unchecked on purpose; otherwise fall back to the caller's default.
@@ -547,19 +556,29 @@ export function Checkbox({
     checked = Array.isArray(submitted) ? submitted.includes(own) : submitted === own;
   }
   return (
-    <label className="mb-4 flex cursor-pointer items-start gap-3">
-      <input
-        type="checkbox"
-        name={name}
-        value={value}
-        defaultChecked={checked}
-        className="mt-1 h-5 w-5 accent-[var(--color-brand)]"
-      />
-      <span>
-        <span className="block font-semibold">{label}</span>
-        {description ? <span className="block text-sm text-ink-muted">{description}</span> : null}
-      </span>
-    </label>
+    <div className="mb-4">
+      <label className="flex cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          id={id}
+          name={name}
+          value={value}
+          required={required}
+          defaultChecked={checked}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          className="mt-1 h-5 w-5 shrink-0 accent-[var(--color-brand)]"
+        />
+        <span>
+          <span className="block font-semibold">
+            {label}
+            {required ? <span className="font-normal text-ink-muted"> (required)</span> : null}
+          </span>
+          {description ? <span className="block text-sm text-ink-muted">{description}</span> : null}
+        </span>
+      </label>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
+    </div>
   );
 }
 

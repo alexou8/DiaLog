@@ -106,6 +106,10 @@ const SAFE_FALLBACK: ResultText = {
 /** "A to B lower", "A lower to B higher", or "A to B higher". */
 function describeInterval(low: number, high: number, unit: GlucoseUnit): string {
   const size = (v: number) => formatDelta(v, unit);
+  // An end that rounds to zero reads oddly as "between 0.0 and 2.0 smaller".
+  const nil = (v: number) => Number.parseFloat(size(v)) === 0;
+  if (nil(high) && low < 0) return `anywhere from almost no difference to ${size(low)} smaller`;
+  if (nil(low) && high > 0) return `anywhere from almost no difference to ${size(high)} larger`;
   if (high <= 0) return `between ${size(high)} and ${size(low)} smaller`;
   if (low >= 0) return `between ${size(low)} and ${size(high)} larger`;
   return `anywhere from ${size(low)} smaller to ${size(high)} larger`;

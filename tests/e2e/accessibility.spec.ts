@@ -126,6 +126,8 @@ const APP_PAGES = [
   '/app/glucose',
   '/app/glucose/new',
   '/app/insights',
+  '/app/experiments',
+  '/app/experiments/new',
   '/app/import',
   '/app/settings',
   '/app/history',

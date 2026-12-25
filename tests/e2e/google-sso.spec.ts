@@ -7,6 +7,7 @@ import {
   signOut,
   uniqueEmail,
 } from './helpers';
+import { FAKE_GOOGLE_PORT } from './ports';
 import { securityState } from './setup/security-accounts';
 
 /**
@@ -27,7 +28,7 @@ import { securityState } from './setup/security-accounts';
  * bucket, so accounts arriving through Google are created freely.
  */
 
-const FAKE_GOOGLE = 'http://127.0.0.1:3210';
+const FAKE_GOOGLE = `http://127.0.0.1:${FAKE_GOOGLE_PORT}`;
 
 /** Choose who the stand-in Google asserts on the next sign-in. */
 async function asGoogleUser(

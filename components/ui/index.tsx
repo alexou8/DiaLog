@@ -95,8 +95,9 @@ export function CardHeader({
   const Heading = level === 2 ? 'h2' : 'h3';
   return (
     // px-0 because the surrounding Card already pads; shadcn's CardHeader
-    // assumes it is the one applying it.
-    <ShadCardHeader className="mb-4 px-0">
+    // assumes it is the one applying it. Both breakpoints: its own `sm:px-6`
+    // survives a bare `px-0` and pushed every heading in from its content.
+    <ShadCardHeader className="mb-4 px-0 sm:px-0">
       <CardTitle asChild>
         <Heading id={id}>{title}</Heading>
       </CardTitle>

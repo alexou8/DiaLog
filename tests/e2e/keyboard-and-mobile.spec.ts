@@ -248,6 +248,7 @@ const MORE_DESTINATIONS = [
   { name: 'Meals', href: '/app/meals' },
   { name: 'Activity', href: '/app/activity' },
   { name: 'Health', href: '/app/health' },
+  { name: 'Experiments', href: '/app/experiments' },
   { name: 'Assistant', href: '/app/assistant' },
   { name: 'Reports', href: '/app/reports' },
   { name: 'History', href: '/app/history' },

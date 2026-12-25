@@ -166,6 +166,15 @@ export async function getExperiment(userId: string, id: string): Promise<Experim
   return row ? toView(row) : null;
 }
 
+/** The one running experiment, if any (`activeKey` allows a single one). */
+export async function activeExperiment(userId: string): Promise<ExperimentView | null> {
+  const row = await prisma.experiment.findFirst({
+    where: { userId, status: 'ACTIVE' },
+    include: withDays,
+  });
+  return row ? toView(row) : null;
+}
+
 export type CreateResult = { ok: true; id: string } | { ok: false; reason: 'already-active' };
 
 /**

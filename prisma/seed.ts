@@ -4,13 +4,15 @@
  * Generates a demo account with a realistic-looking three months of records:
  * fasting/post-meal readings that respond to carbohydrate load and to evening
  * walks, occasional missed days, a couple of genuinely unusual readings, and a
- * gentle downward drift in the last few weeks. This exists so the dashboard,
+ * gentle downward drift in the last few weeks. One finished personal
+ * experiment sits in the middle of it (see seed-experiment.ts). This exists so the dashboard,
  * analytics and reports can be exercised end to end — it is SYNTHETIC data and
  * carries no clinical meaning whatsoever.
  */
 import { PrismaClient, type GlucoseContext, type MealType, type Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { createHash, randomUUID } from 'node:crypto';
+import { demoExperiment, demoPlan, FIRST_DAY_AGO } from './seed-experiment';
 
 const prisma = new PrismaClient();
 
@@ -30,6 +32,8 @@ function mulberry32(seed: number) {
 }
 
 const random = mulberry32(20260824);
+/** Separate, so these readings were added without reshuffling every other one. */
+const beforeDinnerRandom = mulberry32(20261225);
 
 /** Box–Muller, for readings that scatter like measurements rather than uniformly. */
 function gaussian(mean: number, sd: number): number {
@@ -82,13 +86,22 @@ async function main() {
     { description: 'Beef chili and cornbread', carbs: 61 },
   ];
 
+  // `at` keeps the demo's local date equal to this UTC date at every hour it is
+  // called with, so the plan's days and the records' days line up.
+  const dayKeyOf = (day: number) => at(day, 12).toISOString().slice(0, 10);
+  const plan = demoPlan(dayKeyOf(FIRST_DAY_AGO));
+  const loggedDays = new Set<string>();
+
   for (let day = DAYS; day >= 0; day--) {
     // A few skipped days, the way real logging actually goes.
     if (random() < 0.12) continue;
+    loggedDays.add(dayKeyOf(day));
 
     // A slow improvement over the most recent five weeks.
     const drift = day < 35 ? -(35 - day) * 0.25 : 0;
-    const walkedAfterDinner = random() < (day < 35 ? 0.62 : 0.28);
+    // Drawn either way, so the rest of the history does not depend on the plan.
+    const walkedByHabit = random() < (day < 35 ? 0.62 : 0.28);
+    const walkedAfterDinner = plan.get(day)?.walked ?? walkedByHabit;
     const sleptWell = random() < 0.7;
 
     // --- Morning: fasting reading
@@ -135,7 +148,23 @@ async function main() {
     });
 
     // --- Dinner and its response, which is where the walk shows up
-    const dinner = DINNERS[Math.floor(random() * DINNERS.length)]!;
+    if (day <= FIRST_DAY_AGO) {
+      // Reading before dinner became a routine with the experiment, and stayed.
+      const beforeDinner = Math.round(fasting + 4 + 16 * (beforeDinnerRandom() - 0.5));
+      glucose.push({
+        userId,
+        takenAt: at(day, 18, 15),
+        valueMgdl: beforeDinner,
+        context: 'BEFORE_MEAL' as GlucoseContext,
+        source: 'SEED',
+        dedupeKey: key('glucose', at(day, 18, 15), beforeDinner),
+      });
+    }
+    // Drawn either way, as above. During the experiment both days of a pair have
+    // the same dinner, as the app suggests.
+    const drawnDinner = Math.floor(random() * DINNERS.length);
+    const pair = plan.get(day)?.blockIndex;
+    const dinner = DINNERS[pair === undefined ? drawnDinner : pair % DINNERS.length]!;
     meals.push({
       userId,
       takenAt: at(day, 18, 30),
@@ -216,6 +245,15 @@ async function main() {
     });
   }
 
+  const experiment = demoExperiment({
+    userId,
+    timezone: TIMEZONE,
+    plan,
+    loggedDays,
+    meals,
+    glucose,
+  });
+
   await prisma.$transaction(
     async (tx) => {
       // Cascades to the demo account's own rows only; every other account is
@@ -246,6 +284,7 @@ async function main() {
       await tx.exerciseSession.createMany({ data: exercise, skipDuplicates: true });
       await tx.sleepSession.createMany({ data: sleep, skipDuplicates: true });
       await tx.medicationEvent.createMany({ data: medications, skipDuplicates: true });
+      await tx.experiment.create({ data: experiment });
     },
     // several hundred rows over a possibly remote, pooled connection: well past the 5 s
     // default for an interactive transaction.
@@ -253,7 +292,7 @@ async function main() {
   );
 
   console.log(
-    `Seeded ${DEMO_EMAIL} (password: ${DEMO_PASSWORD}) with ${glucose.length} readings, ${meals.length} meals, ${exercise.length} activity sessions, ${sleep.length} nights of sleep.`,
+    `Seeded ${DEMO_EMAIL} (password: ${DEMO_PASSWORD}) with ${glucose.length} readings, ${meals.length} meals, ${exercise.length} activity sessions, ${sleep.length} nights of sleep and one finished experiment.`,
   );
   console.log('This is synthetic demonstration data. It has no clinical meaning.');
 }

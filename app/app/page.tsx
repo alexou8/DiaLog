@@ -8,6 +8,7 @@ import {
   insightsFor,
   type AnalyticsWindow,
 } from '@/lib/services/analytics-service';
+import { activeExperiment } from '@/lib/services/experiment-service';
 import { prisma } from '@/lib/db/prisma';
 import { classifyGlucose } from '@/lib/domain/thresholds';
 import { formatGlucose, unitLabel } from '@/lib/domain/units';
@@ -25,6 +26,7 @@ import {
 } from '@/components/ui';
 import { GlucoseTimeline } from '@/components/charts/GlucoseTimeline';
 import { InsightCardView } from '@/components/InsightCardView';
+import { TodayPlan } from '@/components/experiments/TodayPlan';
 import { GlucoseReadingRow } from '@/components/GlucoseReadingRow';
 
 export const metadata: Metadata = { title: 'Home' };
@@ -146,6 +148,12 @@ export default async function HomePage() {
         <TodaySection user={user} />
       </Suspense>
 
+      {/* No skeleton: most people have no experiment running, and a placeholder
+          that resolves to nothing would only make the page jump. */}
+      <Suspense fallback={null}>
+        <ExperimentSection user={user} />
+      </Suspense>
+
       <Suspense fallback={<SectionSkeleton chart />}>
         <PeriodSection user={user} window={window} />
       </Suspense>
@@ -159,6 +167,13 @@ export default async function HomePage() {
       </Suspense>
     </div>
   );
+}
+
+/* ------------------------------------------------------------- Experiment */
+
+async function ExperimentSection({ user }: { user: CurrentUser }) {
+  const view = await activeExperiment(user.id);
+  return view ? <TodayPlan view={view} locale={user.profile.locale} now={new Date()} /> : null;
 }
 
 /* ------------------------------------------------------------------ Today */

@@ -135,3 +135,21 @@ describe('experiment wording', () => {
     `);
   });
 });
+
+describe('a range that touches zero', () => {
+  // Seen in the demo: "between 0.0 mmol/L and 2.0 mmol/L smaller".
+  it('is put in words rather than as a zero amount', () => {
+    const { analysis, days } = result('interval-too-wide');
+    const text = (low: number, high: number) =>
+      describeResult(
+        HABITS['walk-after-dinner'],
+        { ...analysis, interval: { low, high } },
+        days,
+        WORTHWHILE_DIFFERENCE_MGDL,
+        'MMOLL',
+      ).finding;
+    expect(text(-35, 0)).toContain('anywhere from almost no difference to 1.9 mmol/L smaller');
+    expect(text(-0.5, 35)).toContain('anywhere from almost no difference to 1.9 mmol/L larger');
+    expect(text(-35, 35)).toContain('anywhere from 1.9 mmol/L smaller to 1.9 mmol/L larger');
+  });
+});
