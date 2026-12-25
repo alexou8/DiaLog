@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ButtonLink, Card, Icon, Logo } from '@/components/ui';
+import { ButtonLink, Card, Icon } from '@/components/ui';
 import { Suspense } from 'react';
 import { HeroResult } from './_hero-result';
 import { DeletedNotice } from './_deleted-notice';
@@ -56,53 +56,55 @@ const WHAT_IT_DOES = [
 export default function LandingPage() {
   return (
     <>
-      <section className="mx-auto max-w-5xl px-5 py-14 sm:py-20">
+      <section className="mx-auto max-w-5xl px-5 py-7 sm:py-16">
         {/* Suspense because the notice reads the query string on the client;
             that keeps this page static instead of rendering it per request
             just to look for `?deleted=1`. */}
         <Suspense fallback={null}>
           <DeletedNotice />
         </Suspense>
-        {/* The one place the full lockup appears. Everywhere else the mark
-            sits beside the word "DiaLog" in a header, where the descriptor
-            would be too small to read. */}
-        <Logo className="mb-8" />
-        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-12">
+        {/* In source order a phone reads question, button, example, small
+            print. On a wide screen the example sits beside the other three. */}
+        <div className="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[auto_1fr]">
           <div>
-            <p className="mb-3 inline-block rounded-full border border-brand/30 bg-brand-soft px-3 py-1 text-sm font-semibold text-brand-ink">
-              For prediabetes, type 2 diabetes, and anyone tracking their glucose
-            </p>
-            <h1 className="max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
+            <h1 className="max-w-3xl text-3xl font-bold tracking-tight sm:text-5xl">
               Does this habit work for me, and how sure can I be?
             </h1>
-            <p className="mt-5 max-w-2xl text-lg text-ink-muted sm:text-xl">
-              Pick one everyday habit, such as a short walk after dinner. DiaLog draws at random
-              which of your days have it, compares your own glucose on the days with and without,
-              and tells you in plain words what changed and how much doubt is left.
+            <p className="mt-3 max-w-2xl text-ink-muted sm:mt-5 sm:text-xl">
+              Pick one everyday habit. DiaLog draws at random which days have it, compares your own
+              glucose with and without, and says in plain words what changed and how sure that is.
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-5 flex flex-wrap gap-3 sm:mt-8">
               <ButtonLink href="/demo" className="text-lg">
                 Try the live demo, no account
               </ButtonLink>
-              <ButtonLink href="/sign-up" variant="secondary" className="text-lg">
+              {/* On a phone the same button is in the header, just above. */}
+              <ButtonLink
+                href="/sign-up"
+                variant="secondary"
+                className="hidden text-lg sm:inline-flex"
+              >
                 Create your account
               </ButtonLink>
             </div>
-            <p className="mt-5 text-sm text-ink-muted">
-              <Link href="/about" className="underline underline-offset-4">
-                See how it works
-              </Link>
-              . Free and open source. Works in mmol/L or mg/dL. Installs to your phone&apos;s home
-              screen.
-            </p>
           </div>
-          <div>
+          <div className="lg:row-span-2">
             <HeroResult />
             <p className="dl-meta mt-3 text-ink-muted">
               <Link href="/demo#experiment" className="underline underline-offset-4">
                 Open this experiment in the demo
               </Link>{' '}
-              and change what the walk really does.
+              to change the number of days and run it again.
+            </p>
+          </div>
+          <div className="max-w-2xl text-sm text-ink-muted">
+            <p>For prediabetes, type 2 diabetes, and anyone tracking their glucose.</p>
+            <p className="mt-2">
+              <Link href="/about" className="underline underline-offset-4">
+                See how it works
+              </Link>
+              . Free and open source. Works in mmol/L or mg/dL. Installs to your phone&apos;s home
+              screen.
             </p>
           </div>
         </div>

@@ -25,6 +25,22 @@ describe('the demo experiment', () => {
     expect(runDemoExperiment(36, 4, 1).analysis.verdict).toBe('inconclusive');
   });
 
+  it('gives a different one of the three answers for each effect the landing page offers', () => {
+    const results = DEMO_EFFECTS.map((effect) => runDemoExperiment(effect, 8, 1));
+    expect(results.map((r) => r.analysis.verdict)).toEqual([
+      'not-supported',
+      'inconclusive',
+      'supported',
+    ]);
+    expect(results.map((r) => r.text.estimate)).toEqual([
+      'Almost none',
+      '0.8 mmol/L lower',
+      '1.7 mmol/L lower',
+    ]);
+    // The prominent numbers are the ones the full sentence gives.
+    for (const { text } of results) expect(text.finding).toContain(text.range);
+  });
+
   it('gives the same evenings whatever effect is chosen, apart from the effect', () => {
     const [none, large] = [runDemoExperiment(0, 8, 3), runDemoExperiment(36, 8, 3)];
     for (const [i, day] of none.days.entries()) {

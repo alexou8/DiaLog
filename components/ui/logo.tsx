@@ -66,31 +66,3 @@ export function LogoMark({ size = 32, className, title }: LogoMarkProps) {
     </svg>
   );
 }
-
-/**
- * The full lockup — mark, wordmark and descriptor — for large public brand
- * surfaces.
- *
- * The wordmark is real text rather than the `<text>` elements inside
- * `public/logo.svg`. An `<img>`-loaded SVG cannot see the page's theme, so the
- * shipped file's `#172126` wordmark would go all but invisible against the
- * dark background; and its descriptor would be resampled rather than laid out,
- * which is exactly the "descriptor too small to read" case the brand guide
- * rules out. Live text inherits the theme, the type scale, and the user's
- * large-text preference.
- */
-export function Logo({ className }: { className?: string }) {
-  return (
-    <span className={cn('inline-flex items-center gap-3', className)}>
-      <LogoMark size={56} />
-      <span className="flex flex-col">
-        <span className="text-3xl font-bold leading-none tracking-tight sm:text-4xl">
-          Dia<span className="text-brand-ink">Log</span>
-        </span>
-        <span className="mt-1.5 text-meta font-semibold uppercase tracking-[0.16em] text-ink-muted">
-          Glucose · Metabolic health · Insight
-        </span>
-      </span>
-    </span>
-  );
-}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
+import { Estimate } from '@/components/experiments/Estimate';
 import { DifferenceChart, PairedDaysChart } from '@/components/experiments/ResultCharts';
 import { Button } from '@/components/ui';
 import { formatDelta } from '@/lib/analytics/format';
@@ -75,15 +76,25 @@ export function ExperimentDemo({ tally }: { tally: DemoTally }) {
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <div>
-          <p className="dl-meta">
-            Experiment {run} of {DEMO_REPEATS}. What DiaLog would say:
-          </p>
+          {/* All of it is announced: a second run can keep the verdict and
+              still give a different number. */}
           <div role="status">
-            <h3 className="mt-1 text-2xl font-semibold tracking-tight">{text.headline}</h3>
+            <p className="dl-meta">
+              Experiment {run} of {DEMO_REPEATS}. What DiaLog would say:
+            </p>
+            <h3 className="mb-4 mt-1 text-xl font-semibold tracking-tight">{text.headline}</h3>
+            <Estimate text={text} habit={DEMO_HABIT} />
           </div>
-          <p className="mt-3">{text.finding}</p>
-          <p className="mt-3 text-sm text-ink-muted">{text.meaning}</p>
-          <p className="mt-3 text-sm text-ink-muted">{text.days}</p>
+          <details className="mt-5 border-y border-line">
+            <summary className="dl-target cursor-pointer py-3 font-semibold">
+              How DiaLog reached that
+            </summary>
+            <div className="space-y-3 pb-4 text-sm text-ink-muted">
+              <p>{text.finding}</p>
+              <p>{text.meaning}</p>
+              <p>{text.days}</p>
+            </div>
+          </details>
         </div>
         <div className="grid content-start gap-10">
           <PairedDaysChart days={days} habit={DEMO_HABIT} unit="MMOLL" locale="en-CA" />

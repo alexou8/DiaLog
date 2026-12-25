@@ -88,6 +88,10 @@ export function accountForDays(days: readonly DayResult[]): DayAccount {
 
 export interface ResultText {
   headline: string;
+  /** The difference on its own: "1.7 mmol/L lower". */
+  estimate: string;
+  /** Its 95% interval in words, or why there is none. */
+  range: string;
   /** What was measured, with the uncertainty. */
   finding: string;
   /** Why that adds up to this verdict. */
@@ -98,6 +102,8 @@ export interface ResultText {
 
 const SAFE_FALLBACK: ResultText = {
   headline: 'Your result is in the chart and table below.',
+  estimate: 'See the chart below',
+  range: 'See the chart below',
   finding: 'Each planned day is listed with what was measured.',
   meaning: 'Please talk your results through with your care team.',
   days: 'Days without a measurement are listed with the reason.',
@@ -156,17 +162,22 @@ export function describeResult(
   };
 
   let finding: string;
+  let estimate = 'Nothing to compare';
+  const range = interval
+    ? describeInterval(interval.low, interval.high, unit)
+    : 'too few complete pairs of days for a range';
   if (analysis.differenceMgdl === null) {
     finding = 'No pair of days was measured on both sides, so there is no difference to report.';
   } else {
     const difference = formatDelta(analysis.differenceMgdl, unit);
     const direction = analysis.differenceMgdl <= 0 ? 'lower' : 'higher';
     const same = Number.parseFloat(difference) === 0;
+    estimate = same ? 'Almost none' : `${difference} ${direction}`;
     finding =
       `Across ${pairs(completeBlocks)}, the average change from before ${habit.mealName} was ${formatChange(analysis.habitMeanMgdl!, unit)} on ${habit.habitDays} and ${formatChange(analysis.usualMeanMgdl!, unit)} on ${habit.usualDays}: ` +
       (same ? 'no difference to speak of.' : `${difference} ${direction}.`) +
       (interval
-        ? ` The plausible range (95% interval) is ${describeInterval(interval.low, interval.high, unit)}.`
+        ? ` The plausible range (95% interval) is ${range}.`
         : ' With this few pairs there is no meaningful range to give.');
   }
 
@@ -203,6 +214,8 @@ export function describeResult(
 
   const text: ResultText = {
     headline: headlines[analysis.reason],
+    estimate,
+    range,
     finding,
     meaning: meanings[analysis.reason],
     days: daysText,

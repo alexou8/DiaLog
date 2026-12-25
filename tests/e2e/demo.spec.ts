@@ -8,8 +8,8 @@ test.describe('public demo', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       'Does this habit work for me, and how sure can I be?',
     );
-    // The example result says it is invented, and it is the one the demo opens on.
-    await expect(page.getByText('Example result, from invented data')).toBeVisible();
+    // The example says it is invented, and it is the one the demo opens on.
+    await expect(page.getByText('Example, from invented data')).toBeVisible();
     const verdict = 'Supported: your glucose rose less after dinner on walk days.';
     await expect(page.getByText(verdict)).toBeVisible();
     await page.getByRole('link', { name: 'Try the live demo, no account' }).click();
@@ -19,6 +19,28 @@ test.describe('public demo', () => {
     await expect(page.getByRole('heading', { name: verdict })).toBeVisible();
   });
 
+  test('the landing page shows all three answers, on the first screen of a phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const verdict = page.getByRole('main').getByRole('status');
+    await expect(verdict).toContainText('Supported: your glucose rose less');
+    await expect(verdict).toContainText('1.7 mmol/L lower');
+    const box = (await verdict.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(844);
+
+    await page.getByRole('radio', { name: 'Modest' }).check();
+    await expect(verdict).toContainText('Inconclusive: your days varied too much');
+    await expect(verdict).toContainText('Anywhere from 1.6 mmol/L lower to 0.1 mmol/L higher', {
+      ignoreCase: true,
+    });
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.getByRole('radio', { name: 'No effect' })).toBeChecked();
+    await expect(verdict).toContainText('Not supported: a drop of 1.0 mmol/L or more is unlikely');
+    await assertNoSeriousViolations(page, '/ after switching the example');
+  });
+
   test('an experiment comes out supported or inconclusive, and says why', async ({ page }) => {
     await page.goto('/demo');
     const scene = page.getByRole('region', {
@@ -26,6 +48,9 @@ test.describe('public demo', () => {
     });
     const verdict = scene.getByRole('status');
     await expect(verdict).toContainText('Supported: your glucose rose less');
+    await expect(verdict).toContainText('1.7 mmol/L lower');
+    await scene.getByText('How DiaLog reached that').click();
+    await expect(scene.getByText(/^Across 7 pairs of days/)).toBeVisible();
     await expect(scene.getByRole('img', { name: /pair by pair/ })).toBeVisible();
 
     // Same evenings, a smaller effect: now the days cannot settle it.
@@ -38,7 +63,8 @@ test.describe('public demo', () => {
     await expect(verdict).toContainText('Inconclusive: too few complete pairs');
     await expect(scene.getByText(/Four pairs can never settle it/)).toBeVisible();
     await scene.getByRole('button', { name: 'Run it again' }).click();
-    await expect(scene.getByText('Experiment 2 of 200.')).toBeVisible();
+    // Announced even though the verdict is the same as before.
+    await expect(verdict).toContainText('Experiment 2 of 200.');
     await assertNoSeriousViolations(page, '/demo after running experiments');
   });
 

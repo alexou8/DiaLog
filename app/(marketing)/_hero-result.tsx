@@ -1,36 +1,51 @@
 import { DifferenceChart } from '@/components/experiments/ResultCharts';
+import { Estimate } from '@/components/experiments/Estimate';
 import { formatDelta } from '@/lib/analytics/format';
-import { DEMO_HABIT, DEMO_OPENING, runDemoExperiment } from '@/lib/demo/experiment-demo';
+import {
+  DEMO_EFFECTS,
+  DEMO_HABIT,
+  DEMO_OPENING,
+  runDemoExperiment,
+  type DemoEffect,
+} from '@/lib/demo/experiment-demo';
 import { WORTHWHILE_DIFFERENCE_MGDL } from '@/lib/experiments/design';
+import { HeroSwitch } from './_hero-switch';
+
+const LABELS: Record<DemoEffect, string> = { 0: 'No effect', 18: 'Modest', 36: 'Strong' };
 
 /**
- * The landing page's one piece of product imagery: a real result.
+ * The landing page's one piece of product imagery: a real result, for each of
+ * three things the walk might really do.
  *
- * It used to be a drawing of an insight, with numbers someone typed in. This is
- * the experiment the demo opens on, run when the page is built by the code the
- * app uses, so it cannot show an answer the product would not give. The days
- * are invented and the card says so first.
+ * These are the experiments the demo opens on, run when the page is built by
+ * the code the app uses, so they cannot show an answer the product would not
+ * give. Only the finished results reach the browser, not the analysis code.
+ * The days are invented and the card says so first.
  */
 export function HeroResult() {
-  const { effect, blocks, run } = DEMO_OPENING;
-  const { days, analysis, text } = runDemoExperiment(effect, blocks, run);
-  const measured = days.filter((day) => day.changeMgdl !== null).length;
+  const { blocks, run, effect: opening } = DEMO_OPENING;
+  const options = DEMO_EFFECTS.map((effect) => {
+    const { analysis, text } = runDemoExperiment(effect, blocks, run);
+    return {
+      label: LABELS[effect],
+      headline: text.headline,
+      estimate: <Estimate text={text} habit={DEMO_HABIT} />,
+      chart: (
+        <DifferenceChart
+          analysis={analysis}
+          worthwhileMgdl={WORTHWHILE_DIFFERENCE_MGDL}
+          habit={DEMO_HABIT}
+          unit="MMOLL"
+        />
+      ),
+    };
+  });
 
   return (
-    <div className="rounded-[var(--radius-card)] border border-line bg-surface p-5 sm:p-6">
-      <p className="dl-meta">Example result, from invented data</p>
-      {/* A <p>, not a heading: it is the content of an example, not a section. */}
-      <p className="mt-2 text-xl font-semibold tracking-tight">{text.headline}</p>
-      <p className="mb-5 mt-2 text-sm text-ink-muted">
-        {measured} of {days.length} planned evenings measured. In this example the walk was set to
-        help by {formatDelta(effect, 'MMOLL')}. The analysis was not told.
-      </p>
-      <DifferenceChart
-        analysis={analysis}
-        worthwhileMgdl={WORTHWHILE_DIFFERENCE_MGDL}
-        habit={DEMO_HABIT}
-        unit="MMOLL"
-      />
-    </div>
+    <HeroSwitch
+      options={options}
+      opening={DEMO_EFFECTS.indexOf(opening)}
+      note={`The same ${blocks * 2} evenings each time. Only what the walk does changes: a smaller rise of ${formatDelta(18, 'MMOLL')} is modest and ${formatDelta(36, 'MMOLL')} is strong. The analysis is not told which.`}
+    />
   );
 }
