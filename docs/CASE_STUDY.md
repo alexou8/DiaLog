@@ -166,9 +166,9 @@ from planning:
 Stated plainly, because a portfolio project that claims to be finished is less
 credible than one that knows what it isn't:
 
-- **Rate limiting is per-instance and in-memory.** It is correct on a single
-  instance and weakens under horizontal scaling. Replacing it with a shared
-  store is the next production task.
+- **Rate limiting costs a database write per limited request.** The budgets are
+  shared by every instance and refuse attempts when the database is down, but
+  they slow password guessing, not a flood of traffic.
 - **There is no email verification concept.** Addresses are unverified, which
   bounds what account recovery can promise.
 - **There is no live device sync.** Every integration is file import. The
@@ -208,8 +208,7 @@ is frequently "no finding". Designing a UI whose most common successful state
 is an absence — without it reading as a failure or an empty state — was harder
 than the statistics.
 
-**At greater scale, I would change:** the rate limiter first (shared store,
-documented fail-open/fail-closed per action sensitivity), then measure the
+**At greater scale, I would change:** first measure the
 analytics request path properly before deciding whether it needs a job boundary
 or persisted insight snapshots. I would not add features until there is
 production observability to tell me which ones are actually used.

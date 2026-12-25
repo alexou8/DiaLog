@@ -9,7 +9,7 @@ import {
   SESSION_COOKIE,
   SESSION_COOKIE_OPTIONS,
 } from '@/lib/auth/session';
-import { pruneRateLimits, RATE_LIMITS, rateLimit } from '@/lib/auth/rate-limit';
+import { RATE_LIMITS, rateLimit } from '@/lib/auth/rate-limit';
 import { resetPasswordSchema } from '@/lib/validation';
 import { prepareResetProof } from '@/lib/auth/password-reset';
 import { isDemoEmail } from '@/lib/auth/demo';
@@ -69,19 +69,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return result(request, outcome, proof);
   };
   if (!isSessionSecretConfigured()) return failure('unavailable');
-  pruneRateLimits();
   const ip =
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
     request.headers.get('x-real-ip') ??
     'unknown';
-  if (
-    !rateLimit(
+  let limit;
+  try {
+    limit = await rateLimit(
       `pwreset-submit:${ip}`,
       RATE_LIMITS.passwordResetSubmit.limit,
       RATE_LIMITS.passwordResetSubmit.windowMs,
-    ).ok
-  )
-    return failure('rate_limited');
+    );
+  } catch {
+    return failure('unavailable');
+  }
+  if (!limit.ok) return failure('rate_limited');
   let input;
   try {
     input = resetPasswordSchema.safeParse(Object.fromEntries(await request.formData()));

@@ -92,7 +92,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     return NextResponse.json({ error: 'Please sign in to download your data.' }, { status: 401 });
   }
 
-  const limit = rateLimit(`export:${user.id}`, EXPORT_LIMIT, EXPORT_WINDOW_MS);
+  const limit = await rateLimit(`export:${user.id}`, EXPORT_LIMIT, EXPORT_WINDOW_MS);
   if (!limit.ok) {
     return NextResponse.json(
       { error: 'Too many export requests. Please wait a while and try again.' },

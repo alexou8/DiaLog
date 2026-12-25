@@ -24,6 +24,7 @@ const db = vi.hoisted(() => ({
 const mail = vi.hoisted(() => ({ available: vi.fn(), sendRecovery: vi.fn() }));
 const audit = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/db/prisma', () => ({ prisma: db }));
+vi.mock('@/lib/auth/rate-limit-store', () => import('./memory-rate-limit-store'));
 vi.mock('@/lib/auth/audit', () => ({ audit }));
 vi.mock('@/lib/email/provider', () => ({ getEmailProvider: () => mail }));
 import {
@@ -31,7 +32,8 @@ import {
   RESET_CONFIRMATION,
   RECOVERY_UNAVAILABLE,
 } from '@/lib/auth/password-reset';
-import { RATE_LIMITS, pruneRateLimits } from '@/lib/auth/rate-limit';
+import { RATE_LIMITS } from '@/lib/auth/rate-limit';
+import { clearBudgets } from './memory-rate-limit-store';
 
 beforeEach(() => {
   afterTasks.length = 0;
@@ -40,7 +42,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://dialog.example');
   mail.available.mockReturnValue(true);
   db.$transaction.mockImplementation((fn) => fn(db));
-  pruneRateLimits(Infinity);
+  clearBudgets();
 });
 afterEach(() => {
   vi.unstubAllEnvs();

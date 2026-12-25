@@ -81,19 +81,19 @@ Stated explicitly so no one mistakes silence for coverage.
   qualified clinician.
 - **No formal quality management system.** No QMS, design history file, risk
   management file, or verification and validation plan exists.
-- **Rate limiting is per instance.** The in-memory limiter does not coordinate
-  across instances, so limits are weaker in a multi-instance deployment. See
-  [SECURITY.md](SECURITY.md).
-- **No account recovery.** There is no password-reset flow; a user who forgets
-  their password and has no linked Google identity cannot recover the account.
+- **Rate limiting is not flood protection.** Budgets are shared by every
+  instance, but each check is a database write. See [SECURITY.md](SECURITY.md).
+- **Account recovery depends on email delivery.** Password reset works only
+  where an email provider is configured, and addresses are never verified. No
+  real provider has been exercised by the test suite.
 - **No monitoring or detective controls.** Nothing detects credential stuffing,
   cross-account probing, or abuse in progress.
 
 ## If you are deploying this for real
 
 Treat the list above as prerequisites, not as a backlog. At minimum: get an
-independent security assessment, put a shared-store rate limiter in front of
-the auth endpoints, establish monitoring and an incident response path, confirm
+independent security assessment, put flood protection in front of the app,
+establish monitoring and an incident response path, confirm
 your database host encrypts at rest and that backups are in scope for
 deletion requests, and take your own regulatory advice for your jurisdiction
 and intended use. The deployment checklist in [SECURITY.md](SECURITY.md) is the

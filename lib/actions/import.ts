@@ -67,7 +67,7 @@ export async function analyzeImportAction(
   formData: FormData,
 ): Promise<ImportState> {
   const user = await requireOnboardedUser();
-  const limit = rateLimit(
+  const limit = await rateLimit(
     `import:${user.id}`,
     RATE_LIMITS.import.limit,
     RATE_LIMITS.import.windowMs,
@@ -113,7 +113,7 @@ export async function commitImportAction(
   formData: FormData,
 ): Promise<ImportState> {
   const user = await requireOnboardedUser();
-  const limit = rateLimit(
+  const limit = await rateLimit(
     `import:${user.id}`,
     RATE_LIMITS.import.limit,
     RATE_LIMITS.import.windowMs,

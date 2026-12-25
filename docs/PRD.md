@@ -275,10 +275,9 @@ response time scales with the user's own record count computed on each load
 was found in the code (absence checked, not exhaustively).
 
 **Rate limiting.** Auth, import, AI, and account-deletion actions are
-rate-limited via `lib/auth/rate-limit.ts`. This limiter is in-memory and
-scoped to a single server instance — it does not coordinate across multiple
-instances/regions (stated directly in code comments and consistent with
-README's "No multi-region shared rate limiting").
+rate-limited via `lib/auth/rate-limit.ts`. The counts are kept in Postgres, so
+all server instances share them, and an attempt is refused when the database
+cannot be reached.
 
 **Browser / PWA support.** Ships an installable PWA shell
 (`public/manifest.json` (inferred from `public/sw.js` referencing manifest
@@ -309,9 +308,6 @@ health data — so the app opens instantly offline to a dedicated offline page
 - **No multi-user accounts** — one login maps to exactly one person's data.
 - **French translation is chrome-only** — page bodies are English-only; the
   app states this rather than silently mixing languages.
-- **Rate limiter is per-instance, in-memory** — does not coordinate across
-  multiple server processes or regions, so its effective limit is looser than
-  configured under horizontal scaling.
 - **No live device sync of any kind** — every device/vendor path is a
   user-initiated file import; see `docs/DEVICE_INTEGRATIONS.md` for which
   vendors have genuine live APIs (e.g. Dexcom, Nightscout) that are
@@ -337,7 +333,6 @@ directions the current architecture does not preclude, not a roadmap.
   where only file import exists today.
 - Care-team sharing or a read-only clinician view.
 - Full-body (not just chrome) French localization, or additional languages.
-- Distributed/shared rate limiting for multi-instance deployments.
 - Promoting relevant pieces of the `ml/` research pipeline into the
   production analytics path, if and when their outputs can be evidence-graded
   to the same standard as `lib/analytics/`.

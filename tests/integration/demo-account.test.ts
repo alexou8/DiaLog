@@ -57,7 +57,6 @@ import {
 import { requestPasswordReset } from '@/lib/auth/password-reset';
 import { DEMO_EMAIL, DEMO_READ_ONLY_MESSAGE } from '@/lib/auth/demo';
 import { OAUTH_COOKIE, sealAttempt } from '@/lib/auth/oauth/state';
-import { pruneRateLimits } from '@/lib/auth/rate-limit';
 import { signSession } from '@/lib/auth/session';
 import { takeCapturedEmails } from '@/lib/email/providers/console';
 import { hashPassword } from '@/lib/auth/password';
@@ -108,7 +107,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  pruneRateLimits(Infinity);
+  await prisma.rateLimitBucket.deleteMany();
   afterTasks.length = 0;
   demo = await prisma.user.findUniqueOrThrow({ where: { id: demo.id } });
   jar.session = await signSession({ userId: demo.id, tokenVersion: demo.tokenVersion });

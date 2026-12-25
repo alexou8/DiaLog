@@ -28,8 +28,12 @@ export interface ExperimentActionState {
 
 const GONE = 'That experiment is no longer running. Go back to Experiments to see where it stands.';
 
-function limited(userId: string): ExperimentActionState | null {
-  const { ok } = rateLimit(`write:${userId}`, RATE_LIMITS.write.limit, RATE_LIMITS.write.windowMs);
+async function limited(userId: string): Promise<ExperimentActionState | null> {
+  const { ok } = await rateLimit(
+    `write:${userId}`,
+    RATE_LIMITS.write.limit,
+    RATE_LIMITS.write.windowMs,
+  );
   return ok
     ? null
     : {
@@ -56,7 +60,7 @@ export async function createExperimentAction(
   formData: FormData,
 ): Promise<ExperimentActionState> {
   const user = await requireOnboardedUser();
-  const blocked = limited(user.id);
+  const blocked = await limited(user.id);
   if (blocked) return { ...blocked, values: submitted(formData) };
   const parsed = createExperimentSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
@@ -85,7 +89,7 @@ export async function recordAdherenceAction(
   formData: FormData,
 ): Promise<ExperimentActionState> {
   const user = await requireOnboardedUser();
-  const blocked = limited(user.id);
+  const blocked = await limited(user.id);
   if (blocked) return { ...blocked, values: submitted(formData) };
   const parsed = experimentAdherenceSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
@@ -105,7 +109,7 @@ async function finish(
   how: 'completed' | 'ended-early',
 ): Promise<ExperimentActionState> {
   const user = await requireOnboardedUser();
-  const blocked = limited(user.id);
+  const blocked = await limited(user.id);
   if (blocked) return blocked;
   const parsed = experimentIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, message: GONE };
@@ -142,7 +146,7 @@ export async function deleteExperimentAction(
   formData: FormData,
 ): Promise<ExperimentActionState> {
   const user = await requireOnboardedUser();
-  const blocked = limited(user.id);
+  const blocked = await limited(user.id);
   if (blocked) return blocked;
   const parsed = experimentIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success || !(await deleteExperiment(user.id, parsed.data.experimentId))) {

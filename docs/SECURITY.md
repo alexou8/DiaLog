@@ -268,9 +268,11 @@ Every external input — form submissions, the export API's query params, import
 - **Two-stage commit**: `prepareImport()` parses and reports but writes nothing; `commitImport()` only runs after the user has seen a preview of what will happen. Nothing is corrected or silently altered — a row that can't be trusted becomes a visible `ImportIssue`, never a guessed value.
 - Import writes happen in one transaction with `skipDuplicates: true` as a second, belt-and-braces dedupe layer beyond the pre-write dedupe-key check.
 
-## Rate limiting — and its real limitation
+## Rate limiting
 
-`lib/auth/rate-limit.ts` implements fixed-window rate limiting with an **in-memory `Map`**:
+`lib/auth/rate-limit.ts` implements fixed-window rate limiting, counted in the
+Postgres table `RateLimitBucket` (`lib/auth/rate-limit-store.ts`), so every
+server instance spends the same budget:
 
 | Budget                | Limit / window | Keyed by                                           |
 | --------------------- | -------------- | -------------------------------------------------- |
@@ -293,7 +295,7 @@ accounts; it did nothing about many clients (or one rotating addresses) trying
 one account. `signInAction` now also spends an account bucket keyed by an HMAC
 of the lowercased, trimmed email — applied before the user lookup and
 identically for unknown addresses, so the limiter is not itself an
-account-existence oracle, and the bucket map never holds a raw address. Both
+account-existence oracle, and no raw address is stored. Both
 budgets produce the same message. The account budget is deliberately looser
 than the IP one because anyone can spend it on a victim's behalf: a deliberate
 lockout lasts at most 15 minutes and leaves recovery and Google sign-in
@@ -302,7 +304,31 @@ working. Password-reset _requests_ already had a per-account bucket
 per-IP budget is enough there. `tests/unit/auth/rate-limit.test.ts` drives the
 real `signInAction` across many IPs.
 
-**Honest limitation, stated in the module's own header comment**: the store is an in-memory `Map` per server instance. On Vercel (or any multi-instance/multi-region deployment), each serverless instance has its own independent `Map` — a client hitting different instances gets a fresh limit on each, so the effective limit is `per-instance limit × number of warm instances`, not the configured number. The interface (`rateLimit(key, limit, windowMs)`) is deliberately narrow so it can be swapped for a shared store (Redis / Vercel KV) without touching any call site — but that swap has not been made in this codebase (a Postgres-backed limiter — a table keyed by `(key, window)` with `INSERT … ON CONFLICT DO UPDATE … RETURNING count` — is the deferred plan). Treat the current limiter as a courtesy backstop against accidental abuse, not a hard guarantee under real distributed load. The per-account sign-in bucket has the same limitation: a distributed guesser spread across N warm instances gets up to N × 20 guesses per account per 15 minutes.
+**How it is counted.** Each attempt is one `INSERT … ON CONFLICT DO UPDATE …
+RETURNING`, so simultaneous attempts are put in order by the row lock and each
+gets its own number. Windows run on the database clock.
+`tests/integration/rate-limit.test.ts` runs two copies of the limiter, each with
+its own database client: 40 attempts at once across both let exactly 10 through
+a budget of 10.
+
+**What is stored.** The key is an HMAC-SHA-256 of the budget's name and the
+address, email or user id, keyed with `AUTH_SECRET`; a plain hash of an IPv4
+address could be reversed by trying them all. A row holds that, a count and an
+expiry, and no link to a user. Expired rows are deleted by ordinary traffic, at
+most once a minute per instance, so the last ones stay until someone next uses
+the site. Rotating `AUTH_SECRET` starts every budget afresh.
+
+**If the store cannot be reached, the attempt is refused.** Letting attempts
+through would remove the only brake on password guessing exactly when someone
+might be causing the outage. Refusing costs little, because every limited action
+needs the same database to finish. The same applies to a deployment whose
+migration has not run: sign-in fails until `RateLimitBucket` exists.
+
+**What it still does not do.** A fixed window allows up to twice the budget
+across the moment one window ends and the next begins. There is no detection or
+alerting, and a guesser with many addresses is held only by the per-account
+budget. Each limited request costs one extra database write, so this is not
+protection against a flood; that belongs in front of the application.
 
 ## CSP and security headers (`next.config.ts`)
 
@@ -348,7 +374,7 @@ Covered fully in [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md); the security-relevant
 ## If you are deploying this for real
 
 - [ ] Generate a fresh, high-entropy `AUTH_SECRET` per environment (never reuse the value from `.env.example` or a dev `.env`) — see the Quick Start section of the README for the generation command.
-- [ ] Put a shared rate-limit store (Redis, Vercel KV, or equivalent) behind `lib/auth/rate-limit.ts`'s interface before relying on rate limits under real multi-instance/multi-region load — the current in-memory limiter is per-instance only.
+- [ ] Put flood protection (your host's firewall or a CDN) in front of the app. The rate limits are shared by every instance, but each check is a database write.
 - [ ] Decide whether to seed the public demo account at all. Its credentials and deletion are locked (see "The shared demo account"), but it remains a no-signup way into imports and the assistant.
 - [ ] Check your host's request-body limit against the 20 MB import ceiling; a lower platform cap (inference: 4.5 MB on Vercel Functions) silently wins.
 - [ ] Decide and document your `AI_PROVIDER` posture: `local` if you want a hard guarantee that health data never leaves your infrastructure; otherwise confirm your organisation's data-processing agreement with Anthropic/OpenAI covers the health data your users will consent to send.

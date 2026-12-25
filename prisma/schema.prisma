@@ -682,3 +682,14 @@ model AuditEvent {
 
   @@index([userId, createdAt])
 }
+
+// One rate-limit budget in one time window (lib/auth/rate-limit.ts). `key` is
+// an HMAC, so a row does not reveal the address, email or account it counts,
+// and nothing links it to a User. Expired rows are deleted as the app runs.
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
+}

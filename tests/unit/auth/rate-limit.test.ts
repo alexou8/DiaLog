@@ -16,6 +16,7 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined, set: () => undefined }),
 }));
 vi.mock('@/lib/db/prisma', () => ({ prisma: db }));
+vi.mock('@/lib/auth/rate-limit-store', () => import('./memory-rate-limit-store'));
 vi.mock('@/lib/auth/audit', () => ({ audit }));
 // A real bcrypt comparison per attempt would make this file take ~10 s while
 // proving nothing about rate limiting; password-policy.test covers the hash.
@@ -35,19 +36,20 @@ vi.mock('next/navigation', () => ({
 
 import { signInAction } from '@/lib/actions/auth';
 import { verifyPassword } from '@/lib/auth/password';
-import { RATE_LIMITS, accountRateLimitKey, pruneRateLimits } from '@/lib/auth/rate-limit';
+import { RATE_LIMITS, accountRateLimitKey } from '@/lib/auth/rate-limit';
+import { clearBudgets } from './memory-rate-limit-store';
 
 const SECRET = 'unit-rate-limit-secret-at-least-32-characters';
 
 beforeEach(() => {
   vi.stubEnv('AUTH_SECRET', SECRET);
-  pruneRateLimits(Infinity);
+  clearBudgets();
   db.user.findUnique.mockReset();
   db.user.findUnique.mockResolvedValue(null);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  pruneRateLimits(Infinity);
+  clearBudgets();
   vi.mocked(verifyPassword).mockReset();
   vi.mocked(verifyPassword).mockResolvedValue(false);
 });

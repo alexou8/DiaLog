@@ -45,7 +45,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // On the shared demo account "every other device" is every other visitor.
   if (isDemoEmail(user.email)) return demoReadOnly(request);
 
-  const limit = rateLimit(`revoke:${user.id}`, RATE_LIMITS.write.limit, RATE_LIMITS.write.windowMs);
+  const limit = await rateLimit(
+    `revoke:${user.id}`,
+    RATE_LIMITS.write.limit,
+    RATE_LIMITS.write.windowMs,
+  );
   if (!limit.ok) return back(request, 'sessions', 'rate_limited');
 
   const updated = await prisma.user.update({

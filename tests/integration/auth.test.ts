@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPassword, validatePassword, verifyPassword } from '@/lib/auth/password';
 import { signSession, verifySession, type SessionPayload } from '@/lib/auth/session';
-import { pruneRateLimits, rateLimit, RATE_LIMITS } from '@/lib/auth/rate-limit';
+import { rateLimit, RATE_LIMITS } from '@/lib/auth/rate-limit';
+import { deleteExpiredBudgets } from '@/lib/auth/rate-limit-store';
 import { SignJWT } from 'jose';
 import { prisma, createTestUser, deleteTestUser, type SeededUser } from './test-helpers';
 
@@ -153,41 +154,39 @@ describe('rate limiter', () => {
     vi.useRealTimers();
   });
 
-  it('permits up to the limit, then rejects, and reports retryAfter', () => {
+  it('permits up to the limit, then rejects, and reports retryAfter', async () => {
     const key = `${KEY_PREFIX}-limit`;
     const { limit, windowMs } = RATE_LIMITS.signIn;
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
 
     for (let i = 0; i < limit; i++) {
-      const result = rateLimit(key, limit, windowMs);
+      const result = await rateLimit(key, limit, windowMs);
       expect(result.ok).toBe(true);
     }
-    const blocked = rateLimit(key, limit, windowMs);
+    const blocked = await rateLimit(key, limit, windowMs);
     expect(blocked.ok).toBe(false);
     expect(blocked.remaining).toBe(0);
     expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
     expect(blocked.retryAfterSeconds).toBeLessThanOrEqual(Math.ceil(windowMs / 1000));
   });
 
-  it('resets after the window elapses, without sleeping (advance fake time)', () => {
+  it('resets after the window elapses, without sleeping (move the window into the past)', async () => {
     const key = `${KEY_PREFIX}-reset`;
     const limit = 3;
-    const windowMs = 1000;
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const windowMs = 60_000;
 
-    for (let i = 0; i < limit; i++) expect(rateLimit(key, limit, windowMs).ok).toBe(true);
-    expect(rateLimit(key, limit, windowMs).ok).toBe(false);
+    for (let i = 0; i < limit; i++) expect((await rateLimit(key, limit, windowMs)).ok).toBe(true);
+    expect((await rateLimit(key, limit, windowMs)).ok).toBe(false);
 
-    vi.setSystemTime(new Date(Date.now() + windowMs + 1));
-    const afterReset = rateLimit(key, limit, windowMs);
+    // Windows run on the database's clock, which a test cannot advance.
+    await prisma.rateLimitBucket.updateMany({ data: { resetAt: new Date(Date.now() - 1000) } });
+    const afterReset = await rateLimit(key, limit, windowMs);
     expect(afterReset.ok).toBe(true);
     expect(afterReset.remaining).toBe(limit - 1);
   });
 
-  it('pruneRateLimits does not throw and is safe to call repeatedly', () => {
-    rateLimit(`${KEY_PREFIX}-prune`, 1, 1000);
-    expect(() => pruneRateLimits(Date.now() + 100_000)).not.toThrow();
+  it('cleaning up does not throw and is safe to call repeatedly', async () => {
+    await rateLimit(`${KEY_PREFIX}-prune`, 1, 1000);
+    await deleteExpiredBudgets();
+    await expect(deleteExpiredBudgets()).resolves.toBeUndefined();
   });
 });
