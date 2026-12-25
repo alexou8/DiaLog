@@ -112,7 +112,8 @@ export function ImportPanel() {
   // Offering "Import 0 records" would be a button that does nothing; say why
   // there is nothing to add instead.
   const readyToImport = reviewed && (analysis?.summary?.rowsImported ?? 0) > 0;
-  const emptyResult = reviewed && analysis?.summary ? nothingToAdd(analysis.summary) : null;
+  // Also after saving: another import may have stored the same records first.
+  const emptyResult = state?.ok && summary ? nothingToAdd(summary) : null;
 
   /**
    * Records the file picked in `input`. Shared by the change handler and the
@@ -267,7 +268,8 @@ export function ImportPanel() {
               </li>
               <li className="flex items-baseline justify-between gap-3 border-b border-line pb-2">
                 <span>
-                  <span aria-hidden="true">⊘ </span>Already in DiaLog, so skipped
+                  <span aria-hidden="true">⊘ </span>Already in DiaLog or repeated in this file, so
+                  skipped
                 </span>
                 <strong className="tabular-nums">{summary.rowsDuplicate}</strong>
               </li>
@@ -330,7 +332,7 @@ export function ImportPanel() {
               </div>
             ) : null}
 
-            {commit?.stage === 'committed' ? (
+            {commit?.stage === 'committed' && !emptyResult ? (
               <div className="mt-6">
                 <Callout tone="positive" icon="ok" title="Saved">
                   Your readings are now in DiaLog. If this was the wrong file, you can undo the

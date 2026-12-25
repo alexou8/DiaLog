@@ -106,7 +106,8 @@ The reasoning and the rejected alternatives are in
 
 ## Quick start
 
-Requires Node 22 (`nvm use`) and a local PostgreSQL.
+Use Node 22 (`nvm use`), the version CI runs, and a local PostgreSQL.
+`package.json` allows Node 20 and later, but nothing tests those versions.
 
 ```bash
 npm ci                      # also generates the Prisma client
@@ -146,23 +147,22 @@ only part of what matters for accessibility;
 
 ## Documentation
 
-| Document                                                         | What it covers                                             |
-| ---------------------------------------------------------------- | ---------------------------------------------------------- |
-| [docs/CASE_STUDY.md](docs/CASE_STUDY.md)                         | Why it is built this way: decisions, rejected alternatives |
-| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)                       | Personal experiments: method, assumptions, limits          |
-| [docs/PRD.md](docs/PRD.md)                                       | Workflows, feature set with status, limitations            |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                     | Boundaries, layers, request lifecycle                      |
-| [docs/DATA.md](docs/DATA.md)                                     | Data model, ownership, lifecycle, deletion                 |
-| [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md)               | Providers, consent gate, guardrails, evidence grading      |
-| [docs/SECURITY.md](docs/SECURITY.md)                             | Threat model, controls, residual risks                     |
-| [docs/COMPLIANCE.md](docs/COMPLIANCE.md)                         | Regulatory posture and known gaps                          |
-| [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)                   | WCAG 2.2 implementation and known gaps                     |
-| [docs/DEVICE_INTEGRATIONS.md](docs/DEVICE_INTEGRATIONS.md)       | What is real per vendor, and what is not built             |
-| [docs/ML_PIPELINE.md](docs/ML_PIPELINE.md)                       | Offline Python research pipeline, not deployed             |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)                       | Scripts, stack, layout, test databases, screenshots        |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)                         | Environment, migrations, deploy procedure                  |
-| [docs/RESUME_PORTFOLIO_NOTES.md](docs/RESUME_PORTFOLIO_NOTES.md) | Reusable project descriptions, with evidence               |
-| [AGENTS.md](AGENTS.md)                                           | Engineering contract: invariants, CI policy, verification  |
+| Document                                                   | What it covers                                             |
+| ---------------------------------------------------------- | ---------------------------------------------------------- |
+| [docs/CASE_STUDY.md](docs/CASE_STUDY.md)                   | Why it is built this way: decisions, rejected alternatives |
+| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)                 | Personal experiments: method, assumptions, limits          |
+| [docs/PRD.md](docs/PRD.md)                                 | Workflows, feature set with status, limitations            |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)               | Boundaries, layers, request lifecycle                      |
+| [docs/DATA.md](docs/DATA.md)                               | Data model, ownership, lifecycle, deletion                 |
+| [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md)         | Providers, consent gate, guardrails, evidence grading      |
+| [docs/SECURITY.md](docs/SECURITY.md)                       | Threat model, controls, residual risks                     |
+| [docs/COMPLIANCE.md](docs/COMPLIANCE.md)                   | Regulatory posture and known gaps                          |
+| [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)             | WCAG 2.2 implementation and known gaps                     |
+| [docs/DEVICE_INTEGRATIONS.md](docs/DEVICE_INTEGRATIONS.md) | What is real per vendor, and what is not built             |
+| [docs/ML_PIPELINE.md](docs/ML_PIPELINE.md)                 | Offline Python research pipeline, not deployed             |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)                 | Scripts, stack, layout, test databases, screenshots        |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)                   | Environment, migrations, deploy procedure                  |
+| [AGENTS.md](AGENTS.md)                                     | Engineering contract: invariants, CI policy, verification  |
 
 ## Medical disclaimer
 

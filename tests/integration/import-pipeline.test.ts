@@ -431,6 +431,44 @@ describe('undoImport', () => {
     expect(theirs.summary).toMatchObject({ rowsImported: 1, rowsOverlapping: 0 });
   });
 
+  it('stores a night once when two overlapping files are saved at the same moment', async () => {
+    const night = (end: string) =>
+      Buffer.from(
+        JSON.stringify([
+          { type: 'sleep', timestamp: '2026-01-10T23:00:00Z', endedAt: end, durationMin: 1 },
+        ]),
+      );
+    for (let round = 0; round < 5; round++) {
+      const { user } = await newUser(`import-sleep-race-${round}`);
+      const files = await Promise.all(
+        ['2026-01-11T03:00:00Z', '2026-01-11T07:00:00Z'].map(async (end, i) => {
+          const bytes = new Uint8Array(night(end)).buffer;
+          const file = {
+            userId: user.id,
+            filename: `night-${i}.json`,
+            mimeType: 'application/json',
+            bytes,
+            timezone: 'UTC',
+          };
+          return { ...file, byteSize: bytes.byteLength, prepared: await prepareImport(file) };
+        }),
+      );
+      // Both were checked against an empty history, so both expect to be added.
+      for (const { prepared } of files) expect(prepared.summary.rowsImported).toBe(1);
+      const results = await Promise.all(files.map(commitImport));
+      expect(await prisma.sleepSession.count({ where: { userId: user.id } })).toBe(1);
+
+      // The one that lost says so, to the person and in the import history.
+      expect(results.map((r) => r.imported).sort()).toEqual([0, 1]);
+      const lost = results.find((r) => r.imported === 0)!;
+      expect(lost.summary).toMatchObject({ rowsImported: 0, rowsDuplicate: 1, rowsOverlapping: 1 });
+      expect(lost.summary.warnings.join(' ')).toMatch(/overlaps sleep .* already in DiaLog/);
+      expect(
+        await prisma.importBatch.findUniqueOrThrow({ where: { id: lost.batchId } }),
+      ).toMatchObject({ rowsImported: 0, rowsDuplicate: 1, status: 'COMPLETED' });
+    }
+  });
+
   it('stores Omron blood pressure as blood pressure, once, and undoes it', async () => {
     const { user: owner } = await newUser('import-omron');
     const { user: other } = await newUser('import-omron-other');

@@ -95,6 +95,7 @@ describe('a row that was saved without one of its values', () => {
       ['2026-01-07', '08:00', '80', '120', '66', ''], // nothing saved
     ]);
     expect(summary.rowsRejected).toBe(1);
+    expect(summary.rowsPartial).toBe(2);
     expect(summary.issueGroups.filter((g) => g.partial).map((g) => g.count)).toEqual([1, 1]);
     expect(summary.issueGroups.filter((g) => !g.partial).map((g) => g.count)).toEqual([1]);
   });
@@ -155,6 +156,15 @@ describe('nothingToAdd', () => {
     const overlap = nothingToAdd({ ...counts(0, 3, 0), rowsOverlapping: 1 });
     expect(overlap?.message).not.toMatch(/every record/i);
     expect(overlap?.message).toMatch(/keep the file/i);
+  });
+
+  // A stored blood pressure whose row also had an unusable pulse: the pulse is
+  // nowhere, so "every record is already in DiaLog" could cost the only copy.
+  it('mentions values that were left out of rows already stored', () => {
+    const partial = nothingToAdd({ ...counts(0, 2, 0), rowsPartial: 1 });
+    expect(partial?.tone).toBe('notice');
+    expect(partial?.message).not.toMatch(/every record/i);
+    expect(partial?.message).toMatch(/1 row .* value .* not saved/i);
   });
 
   it('says when a file holds no records at all', () => {

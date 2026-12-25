@@ -1,7 +1,7 @@
 /**
  * What a finding may call comparable, how it names a ranked factor's
  * direction, and the size of the smallest group behind it (which decides
- * whether it may leave the deployment, see lib/ai/minimum-group.ts).
+ * whether it may leave the deployment, see lib/ai/external-bundle.ts).
  */
 import { describe, expect, it } from 'vitest';
 import {

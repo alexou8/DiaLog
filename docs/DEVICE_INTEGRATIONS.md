@@ -256,9 +256,13 @@ unit="..." startDate="..." endDate="..." value="..." .../>` elements (plus
   session per night. Overlapping rows count once, time any source marked awake
   is taken out, and time in bed is never counted as sleep: a night with only
   "in bed" rows is reported as not imported. Sessions two hours or more apart
-  stay separate, so a nap is its own entry. A night that overlaps sleep already
+  stay separate, so a nap is its own entry.
+- **Overlapping sleep, in any format**: when two sleeps in one file overlap, the
+  longer is kept and the import says so. A night that overlaps sleep already
   stored is left out and the import says so, because two exports of one night
-  can disagree on when it began and ended. The stored one is kept: to use the
+  can disagree on when it began and ended. This is checked again while saving,
+  under a lock per person, so two imports at once cannot both store the night.
+  The stored one is kept: to use the
   newer file, undo the earlier import and import again. The same goes for files
   imported before this rule was added, which stored each row as its own entry.
 - **Verdict**: file import — see `lib/import/connectors/apple-health.ts`.

@@ -136,7 +136,7 @@ export async function commitImportAction(
       timezone: user.profile.timezone,
     });
 
-    const { imported } = await commitImport({
+    const { imported, summary } = await commitImport({
       userId: user.id,
       filename: file.name,
       mimeType: file.type,
@@ -158,7 +158,7 @@ export async function commitImportAction(
       ok: true,
       stage: 'committed',
       connectorName: prepared.connectorName,
-      summary: prepared.summary,
+      summary,
       imported,
     };
   } catch (error) {

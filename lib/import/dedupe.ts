@@ -19,8 +19,10 @@ export interface DedupeResult {
   fresh: KeyedRecord[];
   /** Duplicates, each paired with the key that already "claimed" this dedupeKey. */
   duplicates: KeyedRecord[];
-  /** How many of `duplicates` were set aside by `setAsideOverlappingSleep`. */
+  /** How many of `duplicates` are sleep that overlaps a stored sleep. */
   overlapping?: number;
+  /** How many of `duplicates` are sleep that overlaps a longer sleep in the same file. */
+  overlappingInFile?: number;
 }
 
 /** When a stored sleep started and ended. */
@@ -128,28 +130,85 @@ export function dedupeKeyedRecords(
   return { fresh, duplicates };
 }
 
+/** Non-overlapping stretches of time in order, so an overlap is a binary search. */
+class OccupiedTime {
+  private readonly spans: { start: number; end: number }[] = [];
+
+  constructor(initial: readonly SleepSpan[] = []) {
+    // Stored sleep may overlap itself (typed in by hand), so it is merged.
+    const sorted = [...initial].sort((a, b) => a.takenAt.getTime() - b.takenAt.getTime());
+    for (const { takenAt, endedAt } of sorted) {
+      const start = takenAt.getTime();
+      const end = endedAt.getTime();
+      const last = this.spans.at(-1);
+      if (last && start < last.end) last.end = Math.max(last.end, end);
+      else this.spans.push({ start, end });
+    }
+  }
+
+  /** Index of the first span that ends after `time`. */
+  private firstEndingAfter(time: number): number {
+    let low = 0;
+    let high = this.spans.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.spans[middle]!.end > time) high = middle;
+      else low = middle + 1;
+    }
+    return low;
+  }
+
+  overlaps({ takenAt, endedAt }: SleepSpan): boolean {
+    const next = this.spans[this.firstEndingAfter(takenAt.getTime())];
+    return next !== undefined && next.start < endedAt.getTime();
+  }
+
+  /** Only for a span that overlaps nothing here. */
+  add({ takenAt, endedAt }: SleepSpan): void {
+    const start = takenAt.getTime();
+    this.spans.splice(this.firstEndingAfter(start), 0, { start, end: endedAt.getTime() });
+  }
+}
+
 /**
- * Nobody sleeps twice at once, so a night that overlaps a stored one is the
- * same night, whatever its key says. Keys match on the start and length, and
- * two exports of one night can disagree on both: the first may have been made
- * before the watch had finished syncing.
+ * Nobody sleeps twice at once, so a night that overlaps another is the same
+ * night, whatever its key says. Keys match on the start and length, and two
+ * records of one night can disagree on both: a watch and a phone both kept it,
+ * or the first export was made before the watch had finished syncing.
  *
- * The stored night is kept, never replaced. Replacing it would change a record
+ * A stored night is kept, never replaced. Replacing it would change a record
  * the person already has without asking, and undoing the newer import could not
- * bring it back. The summary says what was left out and how to swap them.
+ * bring it back. Between two nights in the file nothing is stored yet, so the
+ * longer one is kept: it is the fuller record. The summary says what was left
+ * out and, for stored sleep, how to swap them.
  */
 export function setAsideOverlappingSleep(
   dedupe: DedupeResult,
   storedSleep: readonly SleepSpan[],
 ): DedupeResult {
-  if (storedSleep.length === 0) return dedupe;
-  const overlaps = ({ record }: KeyedRecord): boolean =>
-    record.kind === 'sleep' &&
-    storedSleep.some((s) => s.takenAt < record.endedAt && record.takenAt < s.endedAt);
-  const overlapping = dedupe.fresh.filter(overlaps);
+  const stored = new OccupiedTime(storedSleep);
+  const overlapping: KeyedRecord[] = [];
+  const candidates: { entry: KeyedRecord; span: SleepSpan }[] = [];
+  for (const entry of dedupe.fresh) {
+    if (entry.record.kind !== 'sleep') continue;
+    if (stored.overlaps(entry.record)) overlapping.push(entry);
+    else candidates.push({ entry, span: entry.record });
+  }
+
+  const length = (span: SleepSpan) => span.endedAt.getTime() - span.takenAt.getTime();
+  candidates.sort((a, b) => length(b.span) - length(a.span));
+  const accepted = new OccupiedTime();
+  const overlappingInFile: KeyedRecord[] = [];
+  for (const { entry, span } of candidates) {
+    if (accepted.overlaps(span)) overlappingInFile.push(entry);
+    else accepted.add(span);
+  }
+
+  const setAside = new Set([...overlapping, ...overlappingInFile]);
   return {
-    fresh: dedupe.fresh.filter((entry) => !overlaps(entry)),
-    duplicates: [...dedupe.duplicates, ...overlapping],
+    fresh: dedupe.fresh.filter((entry) => !setAside.has(entry)),
+    duplicates: [...dedupe.duplicates, ...setAside],
     overlapping: overlapping.length,
+    overlappingInFile: overlappingInFile.length,
   };
 }

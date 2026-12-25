@@ -19,11 +19,13 @@ export interface IssueGroup {
 export interface ImportSummary {
   rowsTotal: number;
   rowsImported: number;
-  /** Includes `rowsOverlapping`. */
+  /** Includes `rowsOverlapping`, and records repeated within the file. */
   rowsDuplicate: number;
   /** Sleep left out because it overlaps a stored night without being identical to it. */
   rowsOverlapping: number;
   rowsRejected: number;
+  /** Rows that gave a record, but without a value that could not be used. */
+  rowsPartial: number;
   detectedUnit: GlucoseUnit | null;
   warnings: string[];
   issueGroups: IssueGroup[];
@@ -54,16 +56,17 @@ export interface NothingToAdd {
 /**
  * What to tell the person when a checked file adds nothing, or null when it
  * adds something. "Already in DiaLog" is claimed only for rows that matched a
- * stored record: a rejected row is not saved anywhere, and saying otherwise
- * could cost someone their only copy.
+ * stored record: a rejected row, or a value left out of a row, is not saved
+ * anywhere, and saying otherwise could cost someone their only copy.
  */
 export function nothingToAdd({
   rowsImported,
   rowsDuplicate,
   rowsRejected,
   rowsOverlapping = 0,
+  rowsPartial = 0,
 }: Pick<ImportSummary, 'rowsImported' | 'rowsDuplicate' | 'rowsRejected'> &
-  Partial<Pick<ImportSummary, 'rowsOverlapping'>>): NothingToAdd | null {
+  Partial<Pick<ImportSummary, 'rowsOverlapping' | 'rowsPartial'>>): NothingToAdd | null {
   if (rowsImported > 0) return null;
   if (rowsOverlapping > 0) {
     // Not the same record, so not "already in DiaLog": this file may hold the
@@ -75,7 +78,7 @@ export function nothingToAdd({
         'Some of the sleep in this file covers a night that is already in DiaLog, so it was left out. Keep the file until you have read the note above.',
     };
   }
-  if (rowsDuplicate > 0 && rowsRejected === 0) {
+  if (rowsDuplicate > 0 && rowsRejected === 0 && rowsPartial === 0) {
     return {
       tone: 'info',
       title: 'Nothing new to add',
@@ -86,10 +89,19 @@ export function nothingToAdd({
   if (rowsDuplicate > 0) {
     const stored = rowsDuplicate === 1 ? '1 record is' : `${rowsDuplicate} records are`;
     const rejected = rowsRejected === 1 ? '1 other row' : `${rowsRejected} other rows`;
+    const partial =
+      rowsPartial === 1
+        ? '1 row has a value that could not be used, so that value is not saved.'
+        : `${rowsPartial} rows have a value that could not be used, so those values are not saved.`;
     return {
       tone: 'notice',
       title: 'Nothing new to add',
-      message: `${stored} already in DiaLog. ${rejected} could not be read and will not be saved. The list above gives the reason for each.`,
+      message: [
+        `${stored} already in DiaLog.`,
+        ...(rowsRejected > 0 ? [`${rejected} could not be read and will not be saved.`] : []),
+        ...(rowsPartial > 0 ? [partial] : []),
+        'The list above gives the reason for each.',
+      ].join(' '),
     };
   }
   if (rowsRejected > 0) {
@@ -132,14 +144,13 @@ export function groupIssues(issues: readonly RowIssue[]): IssueGroup[] {
 }
 
 /**
- * Rows of the file that gave no record. A row with two unusable values is one
- * row, and a row that was saved without one of its values is none. Row 0 means
- * "row unknown" (see `enforceStorageConstraints`), so each of those counts.
+ * How many rows these issues are about. A row with two unusable values is one
+ * row. Row 0 means "row unknown" (see `enforceStorageConstraints`), so each of
+ * those counts.
  */
-function countRejectedRows(issues: readonly RowIssue[]): number {
-  const rejected = issues.filter((issue) => !issue.partial);
-  const known = rejected.filter((issue) => issue.rowNumber > 0);
-  return new Set(known.map((issue) => issue.rowNumber)).size + (rejected.length - known.length);
+function countRows(issues: readonly RowIssue[]): number {
+  const known = issues.filter((issue) => issue.rowNumber > 0);
+  return new Set(known.map((issue) => issue.rowNumber)).size + (issues.length - known.length);
 }
 
 function overlapNote(count: number): string {
@@ -150,21 +161,54 @@ function overlapNote(count: number): string {
   return `${what} sleep that is already in DiaLog, so ${count === 1 ? 'it was' : 'they were'} left out and the stored sleep was kept. To use this file instead, undo the earlier import or delete that sleep entry, then import this file again.`;
 }
 
+function inFileOverlapNote(count: number): string {
+  const what =
+    count === 1
+      ? '1 night or nap in this file overlaps a longer one'
+      : `${count} nights or naps in this file overlap longer ones`;
+  return `${what} in the same file. You can only sleep once at a time, so the longer record was kept and the other left out.`;
+}
+
+/**
+ * The summary after saving. Another import may have stored some of the same
+ * records since the file was checked, so the counts are of what was written.
+ */
+export function summaryAfterSaving(
+  planned: ImportSummary,
+  saved: { imported: number; overlapping: number },
+): ImportSummary {
+  return {
+    ...planned,
+    rowsImported: saved.imported,
+    rowsDuplicate: planned.rowsDuplicate + (planned.rowsImported - saved.imported),
+    rowsOverlapping: planned.rowsOverlapping + saved.overlapping,
+    warnings:
+      saved.overlapping > 0
+        ? [...planned.warnings, overlapNote(saved.overlapping)]
+        : planned.warnings,
+  };
+}
+
 /**
  * Combines a connector's ParseResult with the dedupe pass into the final
  * summary shown to the user (and stored on ImportBatch).
  */
 export function buildImportSummary(parseResult: ParseResult, dedupe: DedupeResult): ImportSummary {
   const overlapping = dedupe.overlapping ?? 0;
+  const overlappingInFile = dedupe.overlappingInFile ?? 0;
   return {
     rowsTotal: parseResult.rowsTotal,
     rowsImported: dedupe.fresh.length,
     rowsDuplicate: dedupe.duplicates.length,
     rowsOverlapping: overlapping,
-    rowsRejected: countRejectedRows(parseResult.issues),
+    rowsRejected: countRows(parseResult.issues.filter((issue) => !issue.partial)),
+    rowsPartial: countRows(parseResult.issues.filter((issue) => issue.partial)),
     detectedUnit: parseResult.detectedUnit,
-    warnings:
-      overlapping > 0 ? [...parseResult.warnings, overlapNote(overlapping)] : parseResult.warnings,
+    warnings: [
+      ...parseResult.warnings,
+      ...(overlapping > 0 ? [overlapNote(overlapping)] : []),
+      ...(overlappingInFile > 0 ? [inFileOverlapNote(overlappingInFile)] : []),
+    ],
     issueGroups: groupIssues(parseResult.issues),
   };
 }

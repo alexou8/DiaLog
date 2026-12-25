@@ -146,7 +146,7 @@ export function gradeComparisonEvidence(
 
 /**
  * The fewest records an average may cover and still be sent to an external AI
- * provider (lib/ai/minimum-group.ts). A chosen floor, not a statistical result.
+ * provider (lib/ai/external-bundle.ts). A chosen floor, not a statistical result.
  */
 export const MIN_SHARED_GROUP = 5;
 

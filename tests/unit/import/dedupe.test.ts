@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeRecords, keyRecord } from '@/lib/import/dedupe';
-import type { GlucoseRecord, MealRecord, NormalizedRecord } from '@/lib/import/types';
+import { dedupeRecords, keyRecord, setAsideOverlappingSleep } from '@/lib/import/dedupe';
+import type { GlucoseRecord, MealRecord, NormalizedRecord, SleepRecord } from '@/lib/import/types';
 
 function glucose(overrides: Partial<GlucoseRecord> = {}): GlucoseRecord {
   return {
@@ -120,5 +120,59 @@ describe('dedupeKeyedRecords', () => {
     const b = dedupeKeyedRecords(records.map(keyRecord), existing);
     expect(b.fresh.map((k) => k.dedupeKey)).toEqual(a.fresh.map((k) => k.dedupeKey));
     expect(b.duplicates).toHaveLength(2);
+  });
+});
+
+describe('setAsideOverlappingSleep', () => {
+  const at = (hours: number) => new Date(Date.UTC(2026, 0, 10, 0, hours * 60));
+  const sleep = (from: number, to: number): SleepRecord => ({
+    kind: 'sleep',
+    takenAt: at(from),
+    endedAt: at(to),
+    durationMin: (to - from) * 60,
+    raw: {},
+  });
+  const span = (from: number, to: number) => ({ takenAt: at(from), endedAt: at(to) });
+  const hoursKept = (result: ReturnType<typeof setAsideOverlappingSleep>) =>
+    result.fresh.map(({ record }) => (record as SleepRecord).durationMin / 60);
+
+  it('keeps the longer of two records of one night in the same file', () => {
+    const result = setAsideOverlappingSleep(
+      dedupeRecords([sleep(23, 26), sleep(22, 30), sleep(38, 39), glucose()]),
+      [],
+    );
+    expect(result.fresh).toHaveLength(3);
+    expect(hoursKept(result).slice(0, 2)).toEqual([8, 1]);
+    expect(result).toMatchObject({ overlapping: 0, overlappingInFile: 1 });
+    expect(result.duplicates).toHaveLength(1);
+  });
+
+  it('tells stored sleep from sleep repeated in the file, and allows sleep that only touches', () => {
+    const result = setAsideOverlappingSleep(
+      dedupeRecords([sleep(22, 30), sleep(30, 31), sleep(46, 54), sleep(47, 53)]),
+      [span(28, 29), span(20, 23), span(22.5, 28.5)],
+    );
+    expect(hoursKept(result)).toEqual([1, 8]);
+    expect(result).toMatchObject({ overlapping: 1, overlappingInFile: 1 });
+  });
+
+  it('never keeps two overlapping sleeps, whatever the order', () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let round = 0; round < 200; round++) {
+      const make = () => {
+        const from = Math.floor(random() * 60);
+        return [from, from + 1 + Math.floor(random() * 9)] as const;
+      };
+      const stored = Array.from({ length: 4 }, () => span(...make()));
+      const incoming = Array.from({ length: 12 }, () => sleep(...make()));
+      const { fresh } = setAsideOverlappingSleep(dedupeRecords(incoming), stored);
+      const kept = [...fresh.map(({ record }) => record as SleepRecord)];
+      kept.forEach((a, i) => {
+        for (const b of [...stored, ...kept.slice(i + 1)]) {
+          expect(a.takenAt < b.endedAt && b.takenAt < a.endedAt).toBe(false);
+        }
+      });
+    }
   });
 });

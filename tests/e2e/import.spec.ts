@@ -91,9 +91,9 @@ test.describe('import', () => {
     await page.getByLabel(/Choose a file/).setInputFiles(sampleLog);
     await page.getByRole('button', { name: 'Check this file' }).click();
     await expect(page.getByText('Here is what DiaLog found')).toBeVisible();
-    await expect(page.getByText('Already in DiaLog, so skipped').locator('..')).toContainText(
-      String(TOTAL_ROWS_IN_SAMPLE),
-    );
+    await expect(
+      page.getByText('Already in DiaLog or repeated in this file, so skipped').locator('..'),
+    ).toContainText(String(TOTAL_ROWS_IN_SAMPLE));
     await expect(page.getByRole('button', { name: /^Import \d+ record/ })).toHaveCount(0);
     await expect(page.getByText('Nothing new to add')).toBeVisible();
 

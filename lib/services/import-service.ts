@@ -8,8 +8,9 @@
  */
 import type { DataSource, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
-import type { KeyedRecord, SleepSpan } from '@/lib/import/dedupe';
+import { setAsideOverlappingSleep, type KeyedRecord, type SleepSpan } from '@/lib/import/dedupe';
 import { planImport, readImportFile, type PreparedImport } from '@/lib/import/pipeline';
+import { summaryAfterSaving, type ImportSummary } from '@/lib/import/summary';
 import type { NormalizedRecord } from '@/lib/import/types';
 
 export { ImportError, type PreparedImport } from '@/lib/import/pipeline';
@@ -34,6 +35,7 @@ export async function prepareImport(params: {
 async function storedSleepDuring(
   userId: string,
   keyed: readonly KeyedRecord[],
+  db: Prisma.TransactionClient = prisma,
 ): Promise<SleepSpan[]> {
   let from = Infinity;
   let to = -Infinity;
@@ -43,7 +45,7 @@ async function storedSleepDuring(
     to = Math.max(to, record.endedAt.getTime());
   }
   if (from > to) return [];
-  return prisma.sleepSession.findMany({
+  return db.sleepSession.findMany({
     where: { userId, takenAt: { lt: new Date(to) }, endedAt: { gt: new Date(from) } },
     select: { takenAt: true, endedAt: true },
   });
@@ -113,6 +115,9 @@ function findExistingKeys(
   }
 }
 
+/** Long enough for years of CGM readings, whose inserts are the slow part. */
+const COMMIT_TIMEOUT_MS = 120_000;
+
 /** Write a prepared import, recording the batch so it can be traced or undone. */
 export async function commitImport(params: {
   userId: string;
@@ -120,7 +125,7 @@ export async function commitImport(params: {
   mimeType: string;
   byteSize: number;
   prepared: PreparedImport;
-}): Promise<{ batchId: string; imported: number }> {
+}): Promise<{ batchId: string; imported: number; summary: ImportSummary }> {
   const { prepared } = params;
   const source: DataSource = 'IMPORT';
 
@@ -248,28 +253,54 @@ export async function commitImport(params: {
     }
   }
 
-  // `skipDuplicates` is belt-and-braces: the dedupe pass above should already
-  // have removed anything the user has, but a concurrent import must not fail
-  // the whole batch.
-  const results = await prisma.$transaction([
-    prisma.glucoseReading.createMany({ data: glucose, skipDuplicates: true }),
-    prisma.meal.createMany({ data: meals, skipDuplicates: true }),
-    prisma.medicationEvent.createMany({ data: medications, skipDuplicates: true }),
-    prisma.exerciseSession.createMany({ data: exercise, skipDuplicates: true }),
-    prisma.sleepSession.createMany({ data: sleep, skipDuplicates: true }),
-    prisma.weightMeasurement.createMany({ data: weight, skipDuplicates: true }),
-    prisma.bloodPressureMeasurement.createMany({ data: bloodPressure, skipDuplicates: true }),
-    prisma.noteEntry.createMany({ data: notes, skipDuplicates: true }),
-  ]);
+  return prisma.$transaction(
+    async (tx) => {
+      // Overlap has no unique key for Postgres to enforce, so two imports
+      // checked against the same history would both store the night. Imports
+      // with sleep in them take turns per person, and look again once it is
+      // their turn. Rows that only refer to the user are not held up.
+      let sleepToAdd = sleep;
+      if (sleep.length > 0) {
+        await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${params.userId} FOR NO KEY UPDATE`;
+        const { fresh } = setAsideOverlappingSleep(
+          { fresh: prepared.fresh, duplicates: [] },
+          await storedSleepDuring(params.userId, prepared.fresh, tx),
+        );
+        const kept = new Set(fresh.map((entry) => entry.dedupeKey));
+        sleepToAdd = sleep.filter((row) => kept.has(row.dedupeKey));
+      }
 
-  const imported = results.reduce((total, result) => total + result.count, 0);
+      // `skipDuplicates` is belt-and-braces: the dedupe pass above should
+      // already have removed anything the user has, but a concurrent import
+      // must not fail the whole batch.
+      const results = [
+        await tx.glucoseReading.createMany({ data: glucose, skipDuplicates: true }),
+        await tx.meal.createMany({ data: meals, skipDuplicates: true }),
+        await tx.medicationEvent.createMany({ data: medications, skipDuplicates: true }),
+        await tx.exerciseSession.createMany({ data: exercise, skipDuplicates: true }),
+        await tx.sleepSession.createMany({ data: sleepToAdd, skipDuplicates: true }),
+        await tx.weightMeasurement.createMany({ data: weight, skipDuplicates: true }),
+        await tx.bloodPressureMeasurement.createMany({ data: bloodPressure, skipDuplicates: true }),
+        await tx.noteEntry.createMany({ data: notes, skipDuplicates: true }),
+      ];
+      const summary = summaryAfterSaving(prepared.summary, {
+        imported: results.reduce((total, result) => total + result.count, 0),
+        overlapping: sleep.length - sleepToAdd.length,
+      });
 
-  await prisma.importBatch.update({
-    where: { id: batch.id },
-    data: { status: 'COMPLETED', rowsImported: imported, finishedAt: new Date() },
-  });
-
-  return { batchId: batch.id, imported };
+      await tx.importBatch.update({
+        where: { id: batch.id },
+        data: {
+          status: 'COMPLETED',
+          rowsImported: summary.rowsImported,
+          rowsDuplicate: summary.rowsDuplicate,
+          finishedAt: new Date(),
+        },
+      });
+      return { batchId: batch.id, imported: summary.rowsImported, summary };
+    },
+    { maxWait: 10_000, timeout: COMMIT_TIMEOUT_MS },
+  );
 }
 
 /**
