@@ -301,7 +301,7 @@ function findingRow(finding: Finding, title: string | undefined): DemoRow {
   } else {
     const passed = level === 'CONSISTENT' ? thresholds.consistent : thresholds.emerging;
     const next = nextThreshold(analysis, level);
-    why = `${working}, past the ${passed} needed, and the difference stands clear of noise${test}.${next ? ` ${sentence(next)}.` : ''}`;
+    why = `${working}, which reaches the ${passed} needed, and the difference stands clear of noise${test}.${next ? ` ${sentence(next)}.` : ''}`;
   }
   return {
     ...row,
@@ -322,7 +322,7 @@ function trendRow(result: AnalyticsResult): DemoRow {
     answer: buildInsights(result).find((card) => card.kind === 'trend')?.summary ?? null,
     why: next
       ? `${days}, and ${next}.`
-      : `${days}, past the ${EVIDENCE_THRESHOLDS.trend!.consistent} needed.`,
+      : `${days}, which reaches the ${EVIDENCE_THRESHOLDS.trend!.consistent} needed.`,
     meter: { n, marks: marksFor('trend') },
     pValue: result.trend.mannKendallPValue,
   };

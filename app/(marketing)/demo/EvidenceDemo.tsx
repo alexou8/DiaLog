@@ -94,9 +94,11 @@ export function EvidenceDemo({ timeline }: { timeline: GradeTimeline }) {
       <div className="sticky top-0 z-10 [@media(max-height:32rem)]:static -mx-5 border-y border-line bg-surface px-5 py-3 sm:mx-0 sm:rounded-[var(--radius-card)] sm:border sm:px-6 sm:py-4">
         <div className="flex items-baseline justify-between gap-4">
           <label htmlFor={sliderId} className="flex items-baseline gap-2 font-semibold">
-            <output className="dl-numeric min-w-[2ch] text-right text-4xl leading-none sm:text-5xl">
+            {/* Not an <output>: that is a live region, and would announce every
+                step of a drag. The debounced status below speaks instead. */}
+            <span className="dl-numeric min-w-[2ch] text-right text-4xl leading-none sm:text-5xl">
               {days}
-            </output>
+            </span>
             <span>{days === 1 ? 'day' : 'days'} of history</span>
           </label>
           <Button
@@ -117,6 +119,9 @@ export function EvidenceDemo({ timeline }: { timeline: GradeTimeline }) {
           min={1}
           max={DEMO_MAX_DAYS}
           value={days}
+          // A fixed name: the visible label carries the current value, which
+          // would otherwise be read twice and change under the reader.
+          aria-label="Days of history"
           aria-valuetext={`${dayCount(days)} of history`}
           onPointerDown={() => {
             dragStart.current = days;

@@ -1,0 +1,76 @@
+import { test, expect } from '@playwright/test';
+import { assertNoSeriousViolations } from './axe';
+
+/** Public, signed out, and the page must not depend on the database or a session. */
+test.describe('public demo', () => {
+  test('is the first call to action on the landing page', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Try the live demo, no account' }).click();
+    await expect(page).toHaveURL('/demo');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByText('The data is synthetic.')).toBeVisible();
+  });
+
+  test('moving the control changes grades and explains them', async ({ page }) => {
+    await page.goto('/demo');
+    const evening = page.getByRole('listitem').filter({ hasText: 'Do evenings with a walk' });
+
+    await page.getByRole('button', { name: '3 days', exact: true }).click();
+    await expect(evening.getByText('Not enough data yet', { exact: true })).toBeVisible();
+    await expect(evening.getByText('DiaLog makes no statement.')).toBeVisible();
+
+    await page.getByRole('button', { name: '60 days', exact: true }).click();
+    await expect(evening.getByText('Consistent pattern', { exact: true })).toBeVisible();
+    await expect(evening.getByText('was “Not enough data yet” at 3 days')).toBeVisible();
+    await expect(evening.getByText(/reaches the 40 needed/)).toBeVisible();
+  });
+
+  test('the slider works from the keyboard and announces the result', async ({ page }) => {
+    await page.goto('/demo');
+    const slider = page.getByRole('slider', { name: 'Days of history' });
+    await slider.focus();
+    await page.keyboard.press('End');
+    await expect(slider).toHaveAttribute('aria-valuetext', '90 days of history');
+    await expect(page.getByRole('status').first()).toContainText('90 days of history');
+    await page.keyboard.press('Home');
+    await expect(slider).toHaveAttribute('aria-valuetext', '1 day of history');
+  });
+
+  test('importing the same file twice adds nothing the second time', async ({ page }) => {
+    await page.goto('/demo');
+    const section = page.getByRole('region', { name: 'Import the same file twice' });
+    await section.getByRole('button', { name: 'Check this file' }).click();
+    await expect(section.getByText('Timestamp is missing.')).toBeVisible();
+    await section.getByRole('button', { name: 'Add 9 records' }).click();
+    await section.getByRole('button', { name: 'Import the same file again' }).click();
+    await expect(section.getByRole('status')).toContainText('0 to add');
+    await expect(section.getByText('Already imported')).toHaveCount(10);
+    await assertNoSeriousViolations(page, '/demo after both imports');
+  });
+
+  test('sends nothing: no request leaves after the page has loaded', async ({ page }) => {
+    await page.goto('/demo');
+    await page.waitForLoadState('networkidle');
+    const writes: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') writes.push(request.url());
+    });
+    await page.getByRole('button', { name: '30 days', exact: true }).click();
+    await page.getByRole('button', { name: 'Next grade change' }).click();
+    await page.getByRole('button', { name: 'Check this file' }).click();
+    await expect(page.getByText('Timestamp is missing.')).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`fits a phone and passes axe in the ${colorScheme} theme`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/demo');
+      await page.waitForLoadState('networkidle');
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(width).toBeLessThanOrEqual(390);
+      await assertNoSeriousViolations(page, `/demo (${colorScheme}, 390px)`);
+    });
+  }
+});
