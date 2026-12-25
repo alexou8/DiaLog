@@ -71,8 +71,8 @@ export default function LandingPage() {
               Does this habit work for me, and how sure can I be?
             </h1>
             <p className="mt-3 max-w-2xl text-ink-muted sm:mt-5 sm:text-xl">
-              Pick one everyday habit. DiaLog draws at random which days have it, compares your own
-              glucose with and without, and says in plain words what changed and how sure that is.
+              DiaLog tests one everyday habit on days drawn at random, using your own glucose, then
+              says what changed and how sure that is.
             </p>
             <div className="mt-5 flex flex-wrap gap-3 sm:mt-8">
               <ButtonLink href="/demo" className="text-lg">
