@@ -247,6 +247,14 @@ unit="..." startDate="..." endDate="..." value="..." .../>` elements (plus
   `SYSTEM`/`PUBLIC` DTD, and strips it before parsing, so Apple's header
   imports while entity-expansion ("billion laughs") files are still refused.
   `tests/fixtures/import/apple-health-export.xml` carries such a header.
+- **Sleep**: Health stores a night as many short rows, one per stage, per
+  waking and per recording device. `apple-health-sleep.ts` joins them into one
+  session per night. Overlapping rows count once, time any source marked awake
+  is taken out, and time in bed is never counted as sleep: a night with only
+  "in bed" rows is reported as not imported. Sessions two hours or more apart
+  stay separate, so a nap is its own entry. Files imported before this rule was
+  added stored each row as its own sleep entry; undo that import and import the
+  file again to replace them.
 - **Verdict**: file import — see `lib/import/connectors/apple-health.ts`.
   There is no live "Apple Health API" a server-side app like DiaLog can call
   directly; on-device access is via Apple's `HealthKit` framework from a
