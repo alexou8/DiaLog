@@ -27,7 +27,7 @@ export function HeroSwitch({
     <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 sm:p-6">
       <p className="dl-meta">Example, from invented data</p>
       <fieldset className="mt-2">
-        <legend className="mb-2 font-semibold">What the walk after dinner really does</legend>
+        <legend className="mb-2 font-semibold">What the walk really does</legend>
         <div className="grid grid-cols-3 gap-1.5">
           {options.map(({ label }, index) => (
             <label
