@@ -144,6 +144,12 @@ export function gradeComparisonEvidence(
   return explainComparisonGrade(comparison, analysis).level;
 }
 
+/**
+ * The fewest records an average may cover and still be sent to an external AI
+ * provider (lib/ai/minimum-group.ts). A chosen floor, not a statistical result.
+ */
+export const MIN_SHARED_GROUP = 5;
+
 export const EVIDENCE_LABELS: Record<EvidenceLevel, { label: string; description: string }> = {
   INSUFFICIENT: {
     label: 'Not enough data yet',
@@ -174,6 +180,12 @@ export interface Finding {
   /** Neutral, factual statement of what the data shows. */
   statement: string;
   sampleSize: number;
+  /**
+   * Size of the smallest group any number in this finding is an average of
+   * (days, meals, readings or matched pairs). `sampleSize` cannot stand in for
+   * it: 40 meals can be 39 against 1, and then one "average" is one meal.
+   */
+  smallestGroup: number;
   evidenceLevel: EvidenceLevel;
   source: 'STATISTICAL' | 'ML' | 'REFERENCE';
   /** Named quantities behind the statement, already unit-converted for display. */

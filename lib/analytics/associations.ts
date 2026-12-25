@@ -25,6 +25,7 @@ import {
   capEvidence,
   gradeComparisonEvidence,
   gradeEvidence,
+  MIN_SHARED_GROUP,
   type EvidenceLevel,
   type Finding,
 } from '@/lib/domain/evidence';
@@ -220,6 +221,9 @@ export function postMealResponseByCarbBucket(input: AnalyticsInput): Finding | n
     kind: 'post-meal-carb-bucket',
     statement,
     sampleSize: useMatched ? pairs.length * 2 : totalN,
+    smallestGroup: useMatched
+      ? pairs.length
+      : Math.min(...Object.values(buckets).flatMap((b) => (b.length > 0 ? [b.length] : []))),
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
@@ -231,7 +235,8 @@ export function postMealResponseByCarbBucket(input: AnalyticsInput): Finding | n
       highChangeMgdl: highChange,
       ...coverageMetrics(withCarbs),
       lowAvgMgdl: lowAvg,
-      mediumAvgMgdl: medAvg,
+      // Not part of a matched comparison, so nothing else holds this group to a size.
+      mediumAvgMgdl: useMatched && buckets.medium.length < MIN_SHARED_GROUP ? null : medAvg,
       highAvgMgdl: highAvg,
       lowN: buckets.low.length,
       mediumN: buckets.medium.length,
@@ -280,9 +285,12 @@ export function postDinnerActivityComparison(input: AnalyticsInput): Finding | n
     else (timing === 'before-outcome' ? withActivity : withoutActivity).push(dinner);
   }
 
-  const pairs = pairComparable(withActivity, withoutActivity, {
+  // Two dinners with no carb amount are not known to be alike, so neither can
+  // be matched. They still count in the description of levels.
+  const withCarbs = (e: MealEpisode) => e.carbsG !== null;
+  const pairs = pairComparable(withActivity.filter(withCarbs), withoutActivity.filter(withCarbs), {
     dayKey: (d) => dayKey(d, input.timezone),
-    band: (e) => (e.carbsG === null ? 'unknown' : carbBucketOf(e.carbsG)),
+    band: (e) => carbBucketOf(e.carbsG!),
   });
   const matched = gradePairs(pairs, 'comparison');
   const levels = compareGroups(levelsOf(withoutActivity), levelsOf(withActivity), 'comparison');
@@ -297,7 +305,7 @@ export function postDinnerActivityComparison(input: AnalyticsInput): Finding | n
   if (useMatched) {
     const changeWith = mean(pairs.map((p) => p.a.changeMgdl!))!;
     const changeWithout = mean(pairs.map((p) => p.b.changeMgdl!))!;
-    statement = `Across ${pairs.length} pairs of comparable dinners (similar carbs and similar glucose before eating), your glucose changed by ${formatChange(changeWith, input.displayUnit)} on days you logged activity soon after dinner and ${formatChange(changeWithout, input.displayUnit)} on days you did not, measured from just before eating.`;
+    statement = `Across ${pairs.length} pairs of comparable dinners (the same carb range and similar glucose before eating), your glucose changed by ${formatChange(changeWith, input.displayUnit)} on days you logged activity soon after dinner and ${formatChange(changeWithout, input.displayUnit)} on days you did not, measured from just before eating.`;
   } else {
     const diffText =
       avgWith !== null && avgWithout !== null
@@ -311,6 +319,9 @@ export function postDinnerActivityComparison(input: AnalyticsInput): Finding | n
     kind: 'post-dinner-activity',
     statement,
     sampleSize: useMatched ? pairs.length * 2 : withActivity.length + withoutActivity.length,
+    smallestGroup: useMatched
+      ? pairs.length
+      : Math.min(withActivity.length, withoutActivity.length),
     evidenceLevel: useMatched ? matched.evidenceLevel : atMostEarly(levels.evidenceLevel),
     source: 'STATISTICAL',
     metrics: {
@@ -327,7 +338,7 @@ export function postDinnerActivityComparison(input: AnalyticsInput): Finding | n
       ...(useMatched ? {} : testMetrics(levels.test, levels.d)),
     },
     basis: useMatched
-      ? 'Your last logged dinner each day, with a reading before eating. Each active day is matched with an inactive day with a similar amount of carbs and a starting reading within 1 mmol/L (18 mg/dL), using each day once. Activity counts only if it started before the first reading 1 to 3 hours after dinner.'
+      ? 'Your last logged dinner each day, with a carb amount and a reading before eating. Each active day is matched with an inactive day in the same carb range (under 30 g, 30 to 60 g, 60 g or more) and with a starting reading within 1 mmol/L (18 mg/dL), using each day once. Activity counts only if it started before the first reading 1 to 3 hours after dinner.'
       : 'Days with a logged dinner, comparing your average post-dinner glucose (60-180 min after) on days with vs without a logged activity that started between dinner and the first of those readings.',
     ...periodBounds(input),
     caveats: [
@@ -368,6 +379,7 @@ export function sleepDurationComparison(input: AnalyticsInput): Finding | null {
     kind: 'sleep-duration',
     statement: `Your average glucose in the morning after under 6 hours of sleep was ${avgShort !== null ? formatLevel(avgShort, input.displayUnit) : 'an unknown amount'} (n=${shortDayAverages.length}), vs ${avgAdequate !== null ? formatLevel(avgAdequate, input.displayUnit) : 'an unknown amount'} after 7+ hours (n=${adequateDayAverages.length}).`,
     sampleSize: totalN,
+    smallestGroup: Math.min(shortDayAverages.length, adequateDayAverages.length),
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
@@ -407,6 +419,7 @@ export function fastingWeekdayVsWeekend(input: AnalyticsInput): Finding | null {
     kind: 'fasting-weekday-weekend',
     statement: `Your average fasting reading was ${avgWeekday !== null ? formatLevel(avgWeekday, input.displayUnit) : 'an unknown amount'} on weekdays (n=${weekday.length}) vs ${avgWeekend !== null ? formatLevel(avgWeekend, input.displayUnit) : 'an unknown amount'} on weekends (n=${weekend.length}).`,
     sampleSize: totalN,
+    smallestGroup: Math.min(weekday.length, weekend.length),
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
@@ -471,6 +484,7 @@ export function stressComparison(input: AnalyticsInput): Finding | null {
     kind: 'stress',
     statement: `Your average glucose was ${avgHigh !== null ? formatLevel(avgHigh, input.displayUnit) : 'an unknown amount'} on days you logged higher stress (n=${highStressDayAverages.length}), vs ${avgLow !== null ? formatLevel(avgLow, input.displayUnit) : 'an unknown amount'} on lower-stress days (n=${lowStressDayAverages.length}).`,
     sampleSize: totalN,
+    smallestGroup: Math.min(highStressDayAverages.length, lowStressDayAverages.length),
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {

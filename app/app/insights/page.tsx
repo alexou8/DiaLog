@@ -3,6 +3,7 @@ import { requireOnboardedUser } from '@/lib/auth/current-user';
 import { analyzeUser, defaultWindow, insightsFor } from '@/lib/services/analytics-service';
 import { EVIDENCE_LABELS, EVIDENCE_THRESHOLDS } from '@/lib/domain/evidence';
 import { EPISODE_EXCLUSION_LABELS, type EpisodeExclusion } from '@/lib/analytics/meal-episodes';
+import { describeDirection } from '@/lib/analytics/ml/importance';
 import { formatGlucose, unitLabel } from '@/lib/domain/units';
 import {
   ButtonLink,
@@ -167,7 +168,11 @@ export default async function InsightsPage() {
             <CardHeader
               id="importance"
               title="What moves together with your readings"
-              description="Logged factors ranked by how closely they go with your glucose after meals. Only factors that held up on later days are listed."
+              description={`Logged factors ranked by how closely they go with ${
+                importance.outcome.startsWith('change')
+                  ? 'how far your glucose moves from before a meal to 1 to 3 hours after'
+                  : 'your glucose 1 to 3 hours after a meal'
+              }. Only factors that held up on later days are listed.`}
             />
             <ol className="space-y-2">
               {importance.coefficients.slice(0, 6).map((coefficient) => (
@@ -177,8 +182,9 @@ export default async function InsightsPage() {
                 >
                   <span>{coefficient.label}</span>
                   <span className="text-sm text-ink-muted">
-                    goes with {coefficient.standardizedCoefficient > 0 ? 'higher' : 'lower'} glucose
-                    · {describeStrength(coefficient.standardizedCoefficient)} link
+                    goes with{' '}
+                    {describeDirection(importance.outcome, coefficient.standardizedCoefficient)} ·{' '}
+                    {describeStrength(coefficient.standardizedCoefficient)} link
                     {/* The raw number is for anyone who wants it, not the headline. */}
                     <span className="ml-1 text-xs tabular-nums">
                       (coefficient {Math.abs(coefficient.standardizedCoefficient).toFixed(2)})

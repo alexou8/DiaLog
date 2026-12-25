@@ -9,6 +9,7 @@ export function makeFinding(overrides: Partial<Finding> = {}): Finding {
     kind: 'post_meal_spike',
     statement: 'Your glucose tends to rise after breakfast on weekdays.',
     sampleSize: 25,
+    smallestGroup: 12,
     evidenceLevel: 'EMERGING',
     source: 'STATISTICAL',
     metrics: { avgRiseMgdl: 42, count: 25 },

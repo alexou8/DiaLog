@@ -93,6 +93,21 @@ export interface FeatureImportanceResult {
   warning: string;
 }
 
+/**
+ * What a factor's coefficient says, in words. A model fitted on the change from
+ * before the meal knows nothing about the level: a smaller rise can still end
+ * higher, when the meal started higher.
+ */
+export function describeDirection(
+  outcome: FeatureImportanceResult['outcome'],
+  coefficient: number,
+): string {
+  const up = coefficient > 0;
+  return outcome.startsWith('change')
+    ? `a ${up ? 'larger' : 'smaller'} rise from before the meal`
+    : `${up ? 'higher' : 'lower'} glucose after meals`;
+}
+
 export interface FeatureImportanceOutcome {
   result: FeatureImportanceResult | null;
   /** Why there is no ranking; null when there is one. */

@@ -9,6 +9,7 @@ import type { EvidenceLevel, Finding } from '@/lib/domain/evidence';
 import { gradeEvidence } from '@/lib/domain/evidence';
 import { formatDelta, formatLevel } from './format';
 import type { AnalyticsResult } from './engine';
+import { describeDirection } from './ml/importance';
 
 export type InsightSource = 'STATISTICAL' | 'ML' | 'REFERENCE';
 
@@ -169,9 +170,9 @@ function featureImportanceToInsight(result: AnalyticsResult): InsightCard | null
   if (!fi || fi.coefficients.length === 0) return null;
   const top = fi.coefficients.slice(0, 3);
   const listed = top
-    .map((c) => `${c.label} (${c.standardizedCoefficient > 0 ? 'higher' : 'lower'} glucose)`)
+    .map((c) => `${c.label} (${describeDirection(fi.outcome, c.standardizedCoefficient)})`)
     .join(', ');
-  const summary = `Out of the factors you've logged, these went with your glucose after meals: ${listed}. The pattern also held on later days it had not been fitted to.`;
+  const summary = `Out of the factors you've logged, these went with how your glucose moved around meals: ${listed}. The pattern also held on later days it had not been fitted to.`;
   return {
     kind: 'feature-importance',
     title: 'What moves with your post-meal glucose',

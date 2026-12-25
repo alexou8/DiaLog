@@ -94,6 +94,18 @@ describe('computeGlucoseFeatures', () => {
     expect(row?.minutesSinceExercise).toBeCloseTo(30);
   });
 
+  it('counts only the exercise minutes that fell inside the 3 hours before the reading', () => {
+    const g = [glucose('g1', '2026-01-01T15:00:00Z')];
+    const minutes = (...sessions: ReturnType<typeof exercise>[]) =>
+      computeGlucoseFeatures(g, [], [], sessions, [], { timezone: TZ })[0]?.exerciseMinutesPrior3h;
+    // Still going when the reading was taken: 20 minutes done, 40 to come.
+    expect(minutes(exercise('e1', '2026-01-01T14:40:00Z', 60))).toBe(20);
+    // Started before the window opened at 12:00 and ended 10 minutes into it.
+    expect(minutes(exercise('e2', '2026-01-01T11:30:00Z', 40))).toBe(10);
+    // An hour out with 25 active minutes never counts for more than 25.
+    expect(minutes(exercise('e3', '2026-01-01T13:00:00Z', 25, '2026-01-01T14:00:00Z'))).toBe(25);
+  });
+
   it('sums exercise minutes in the prior 3 hours (sliding window)', () => {
     const g = [glucose('g1', '2026-01-01T15:00:00Z')];
     const ex = [
