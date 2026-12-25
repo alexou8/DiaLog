@@ -379,6 +379,58 @@ describe('undoImport', () => {
     expect(removed).toBe(imported);
   });
 
+  it('never stores a night twice when two Apple Health exports overlap', async () => {
+    const { user } = await newUser('import-sleep-overlap');
+    const { user: other } = await newUser('import-sleep-overlap-other');
+    const stage = (start: string, end: string) =>
+      `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="${start} +0000" endDate="${end} +0000" value="HKCategoryValueSleepAnalysisAsleepCore"/>`;
+    const importing = async (userId: string, filename: string, rows: string[]) => {
+      const bytes = Buffer.from(
+        `<?xml version="1.0" encoding="UTF-8"?><HealthData locale="en_CA">${rows.join('')}</HealthData>`,
+      );
+      const file = {
+        userId,
+        filename,
+        mimeType: 'application/xml',
+        bytes: new Uint8Array(bytes).buffer,
+        timezone: 'UTC',
+      };
+      const prepared = await prepareImport(file);
+      const { batchId } = await commitImport({ ...file, byteSize: bytes.byteLength, prepared });
+      return { batchId, summary: prepared.summary };
+    };
+    const nights = (userId: string) =>
+      prisma.sleepSession.findMany({
+        where: { userId },
+        orderBy: { takenAt: 'asc' },
+        select: { takenAt: true, durationMin: true },
+      });
+
+    // Exported in the middle of the night, then again the next evening.
+    const firstHalf = stage('2026-01-10 23:00:00', '2026-01-11 03:00:00');
+    const secondHalf = stage('2026-01-11 03:00:00', '2026-01-11 07:00:00');
+    const nextNight = stage('2026-01-11 23:30:00', '2026-01-12 06:30:00');
+    const early = await importing(user.id, 'early.xml', [firstHalf]);
+    const late = await importing(user.id, 'late.xml', [firstHalf, secondHalf, nextNight]);
+
+    expect((await nights(user.id)).map((n) => n.durationMin)).toEqual([240, 420]);
+    expect(late.summary).toMatchObject({ rowsImported: 1, rowsDuplicate: 1, rowsOverlapping: 1 });
+    expect(late.summary.warnings.join(' ')).toMatch(/overlaps? sleep .* already in DiaLog/);
+
+    // What the notice says to do, done: the fuller night takes its place.
+    await undoImport(user.id, early.batchId);
+    await importing(user.id, 'late.xml', [firstHalf, secondHalf, nextNight]);
+    expect((await nights(user.id)).map((n) => n.durationMin)).toEqual([480, 420]);
+
+    // An older, shorter export adds nothing over the fuller one either.
+    await importing(user.id, 'early.xml', [firstHalf]);
+    expect(await nights(user.id)).toHaveLength(2);
+
+    // Someone else's nights have no say in it.
+    const theirs = await importing(other.id, 'early.xml', [firstHalf]);
+    expect(theirs.summary).toMatchObject({ rowsImported: 1, rowsOverlapping: 0 });
+  });
+
   it('stores Omron blood pressure as blood pressure, once, and undoes it', async () => {
     const { user: owner } = await newUser('import-omron');
     const { user: other } = await newUser('import-omron-other');

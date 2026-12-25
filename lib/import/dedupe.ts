@@ -19,6 +19,14 @@ export interface DedupeResult {
   fresh: KeyedRecord[];
   /** Duplicates, each paired with the key that already "claimed" this dedupeKey. */
   duplicates: KeyedRecord[];
+  /** How many of `duplicates` were set aside by `setAsideOverlappingSleep`. */
+  overlapping?: number;
+}
+
+/** When a stored sleep started and ended. */
+export interface SleepSpan {
+  takenAt: Date;
+  endedAt: Date;
 }
 
 function valueFor(record: NormalizedRecord): number | null {
@@ -118,4 +126,30 @@ export function dedupeKeyedRecords(
   }
 
   return { fresh, duplicates };
+}
+
+/**
+ * Nobody sleeps twice at once, so a night that overlaps a stored one is the
+ * same night, whatever its key says. Keys match on the start and length, and
+ * two exports of one night can disagree on both: the first may have been made
+ * before the watch had finished syncing.
+ *
+ * The stored night is kept, never replaced. Replacing it would change a record
+ * the person already has without asking, and undoing the newer import could not
+ * bring it back. The summary says what was left out and how to swap them.
+ */
+export function setAsideOverlappingSleep(
+  dedupe: DedupeResult,
+  storedSleep: readonly SleepSpan[],
+): DedupeResult {
+  if (storedSleep.length === 0) return dedupe;
+  const overlaps = ({ record }: KeyedRecord): boolean =>
+    record.kind === 'sleep' &&
+    storedSleep.some((s) => s.takenAt < record.endedAt && record.takenAt < s.endedAt);
+  const overlapping = dedupe.fresh.filter(overlaps);
+  return {
+    fresh: dedupe.fresh.filter((entry) => !overlaps(entry)),
+    duplicates: [...dedupe.duplicates, ...overlapping],
+    overlapping: overlapping.length,
+  };
 }

@@ -8,7 +8,7 @@
  */
 import type { DataSource, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
-import type { KeyedRecord } from '@/lib/import/dedupe';
+import type { KeyedRecord, SleepSpan } from '@/lib/import/dedupe';
 import { planImport, readImportFile, type PreparedImport } from '@/lib/import/pipeline';
 import type { NormalizedRecord } from '@/lib/import/types';
 
@@ -23,7 +23,30 @@ export async function prepareImport(params: {
   timezone: string;
 }): Promise<PreparedImport> {
   const read = await readImportFile(params);
-  return planImport(read, await existingKeysFor(params.userId, read.keyed));
+  const [keys, sleep] = await Promise.all([
+    existingKeysFor(params.userId, read.keyed),
+    storedSleepDuring(params.userId, read.keyed),
+  ]);
+  return planImport(read, keys, sleep);
+}
+
+/** Stored sleep that could overlap any in the file, however either was entered. */
+async function storedSleepDuring(
+  userId: string,
+  keyed: readonly KeyedRecord[],
+): Promise<SleepSpan[]> {
+  let from = Infinity;
+  let to = -Infinity;
+  for (const { record } of keyed) {
+    if (record.kind !== 'sleep') continue;
+    from = Math.min(from, record.takenAt.getTime());
+    to = Math.max(to, record.endedAt.getTime());
+  }
+  if (from > to) return [];
+  return prisma.sleepSession.findMany({
+    where: { userId, takenAt: { lt: new Date(to) }, endedAt: { gt: new Date(from) } },
+    select: { takenAt: true, endedAt: true },
+  });
 }
 
 /** Keys per `IN (...)` query; well under Postgres' bind-parameter limit. */

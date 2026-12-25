@@ -19,7 +19,10 @@ export interface IssueGroup {
 export interface ImportSummary {
   rowsTotal: number;
   rowsImported: number;
+  /** Includes `rowsOverlapping`. */
   rowsDuplicate: number;
+  /** Sleep left out because it overlaps a stored night without being identical to it. */
+  rowsOverlapping: number;
   rowsRejected: number;
   detectedUnit: GlucoseUnit | null;
   warnings: string[];
@@ -58,8 +61,20 @@ export function nothingToAdd({
   rowsImported,
   rowsDuplicate,
   rowsRejected,
-}: Pick<ImportSummary, 'rowsImported' | 'rowsDuplicate' | 'rowsRejected'>): NothingToAdd | null {
+  rowsOverlapping = 0,
+}: Pick<ImportSummary, 'rowsImported' | 'rowsDuplicate' | 'rowsRejected'> &
+  Partial<Pick<ImportSummary, 'rowsOverlapping'>>): NothingToAdd | null {
   if (rowsImported > 0) return null;
+  if (rowsOverlapping > 0) {
+    // Not the same record, so not "already in DiaLog": this file may hold the
+    // fuller version of the night.
+    return {
+      tone: 'notice',
+      title: 'Nothing new to add',
+      message:
+        'Some of the sleep in this file covers a night that is already in DiaLog, so it was left out. Keep the file until you have read the note above.',
+    };
+  }
   if (rowsDuplicate > 0 && rowsRejected === 0) {
     return {
       tone: 'info',
@@ -127,18 +142,29 @@ function countRejectedRows(issues: readonly RowIssue[]): number {
   return new Set(known.map((issue) => issue.rowNumber)).size + (rejected.length - known.length);
 }
 
+function overlapNote(count: number): string {
+  const what =
+    count === 1
+      ? '1 night or nap in this file overlaps'
+      : `${count} nights or naps in this file overlap`;
+  return `${what} sleep that is already in DiaLog, so ${count === 1 ? 'it was' : 'they were'} left out and the stored sleep was kept. To use this file instead, undo the earlier import or delete that sleep entry, then import this file again.`;
+}
+
 /**
  * Combines a connector's ParseResult with the dedupe pass into the final
  * summary shown to the user (and stored on ImportBatch).
  */
 export function buildImportSummary(parseResult: ParseResult, dedupe: DedupeResult): ImportSummary {
+  const overlapping = dedupe.overlapping ?? 0;
   return {
     rowsTotal: parseResult.rowsTotal,
     rowsImported: dedupe.fresh.length,
     rowsDuplicate: dedupe.duplicates.length,
+    rowsOverlapping: overlapping,
     rowsRejected: countRejectedRows(parseResult.issues),
     detectedUnit: parseResult.detectedUnit,
-    warnings: parseResult.warnings,
+    warnings:
+      overlapping > 0 ? [...parseResult.warnings, overlapNote(overlapping)] : parseResult.warnings,
     issueGroups: groupIssues(parseResult.issues),
   };
 }

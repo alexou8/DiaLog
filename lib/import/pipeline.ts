@@ -8,7 +8,13 @@
  */
 import { isValidTimeZone } from '@/lib/domain/time';
 import { detectConnector } from './connectors/registry';
-import { dedupeKeyedRecords, keyRecord, type KeyedRecord } from './dedupe';
+import {
+  dedupeKeyedRecords,
+  keyRecord,
+  setAsideOverlappingSleep,
+  type KeyedRecord,
+  type SleepSpan,
+} from './dedupe';
 import { ImportLimitError, MAX_IMPORT_BYTES, fileTooLargeMessage } from './limits';
 import { enforceStorageConstraints } from './normalize';
 import { parseFile } from './parse';
@@ -91,8 +97,15 @@ export async function readImportFile(params: {
 }
 
 /** Split a read file into new records and ones already stored. */
-export function planImport(read: ReadImport, existingKeys: ReadonlySet<string>): PreparedImport {
-  const dedupe = dedupeKeyedRecords(read.keyed, existingKeys);
+export function planImport(
+  read: ReadImport,
+  existingKeys: ReadonlySet<string>,
+  storedSleep: readonly SleepSpan[] = [],
+): PreparedImport {
+  const dedupe = setAsideOverlappingSleep(
+    dedupeKeyedRecords(read.keyed, existingKeys),
+    storedSleep,
+  );
   return {
     connectorId: read.connectorId,
     connectorName: read.connectorName,

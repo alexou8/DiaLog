@@ -151,6 +151,12 @@ describe('nothingToAdd', () => {
     expect(mixed?.message).not.toMatch(/every record/i);
   });
 
+  it('does not call a night that only overlaps a stored one "already in DiaLog"', () => {
+    const overlap = nothingToAdd({ ...counts(0, 3, 0), rowsOverlapping: 1 });
+    expect(overlap?.message).not.toMatch(/every record/i);
+    expect(overlap?.message).toMatch(/keep the file/i);
+  });
+
   it('says when a file holds no records at all', () => {
     const empty = nothingToAdd(counts(0, 0, 0));
     expect(empty?.message).toMatch(/no records/i);
