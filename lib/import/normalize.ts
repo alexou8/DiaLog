@@ -104,12 +104,13 @@ export const INT4_MAX = 2_147_483_647;
  * one of them is a count or a duration, so negatives are rejected too.
  * tests/unit/import/storage-constraints.test.ts reads the schema and fails if
  * an importable model gains an Int or Float column missing from these lists.
- * (Medication `dose` is a String column, and blood pressure, hydration,
- * symptom and mood are not importable kinds, so none of them belong here.)
+ * (Medication `dose` is a String column, and hydration, symptom and mood are
+ * not importable kinds, so none of them belong here.)
  */
 export const INT_FIELDS = {
   exercise: ['durationMin', 'steps'],
   sleep: ['durationMin', 'quality'],
+  bloodPressure: ['systolic', 'diastolic', 'pulse'],
 } as const satisfies Partial<Record<NormalizedRecord['kind'], readonly string[]>>;
 
 /** Numeric `Float` columns, which only need to be finite. */

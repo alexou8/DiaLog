@@ -122,7 +122,11 @@ Sources:
   export would be unusual and are handled defensively, not as a verified
   feature.
 - **Verdict**: file import only (CSV export from the app), primarily for
-  blood pressure and weight — see `lib/import/connectors/omron.ts`.
+  blood pressure and weight — see `lib/import/connectors/omron.ts`. Blood
+  pressure is stored as blood pressure readings, under the same limits as manual
+  entry, and a reading already typed in by hand is not added twice. Files
+  imported before this was added stored it as notes; undo that import and import
+  the file again to replace them.
 
 Sources:
 

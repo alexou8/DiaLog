@@ -165,6 +165,7 @@ describe('storage backstop coverage', () => {
     sleep: 'SleepSession',
     weight: 'WeightMeasurement',
     note: 'NoteEntry',
+    bloodPressure: 'BloodPressureMeasurement',
   };
   // Line endings normalised: a Windows checkout may have CRLF.
   const schema = readFileSync(join(process.cwd(), 'prisma', 'schema.prisma'), 'utf8').replace(

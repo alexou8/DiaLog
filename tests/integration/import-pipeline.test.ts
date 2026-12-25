@@ -7,6 +7,7 @@ import {
   prepareImport,
   undoImport,
 } from '@/lib/services/import-service';
+import { dedupeKey } from '@/lib/domain/dedupe';
 import {
   prisma,
   createTestUser,
@@ -341,17 +342,8 @@ describe('undoImport', () => {
     ).toBe(imported);
   });
 
-  // KNOWN BUG (reported, not fixed — see final summary): undoImport's own doc
-  // comment says it removes "an entire import batch and everything it
-  // created", and commitImport's `imported` return value counts every kind of
-  // row the batch wrote (glucose, meals, AND medications/exercise/sleep/
-  // weight/notes). But undoImport only deletes GlucoseReading and Meal rows
-  // (the only two models with an importBatchId column) — medication rows
-  // created by the same import are silently left behind once the
-  // ImportBatch row is deleted, with no way to trace them back to a batch
-  // afterward. A user who imports sample_logs.csv (glucose + meal + med
-  // rows) and clicks "undo" is told their import was undone, but their
-  // medication history still contains rows from that file.
+  // undoImport once deleted only glucose and meals, leaving imported medication
+  // rows behind with nothing to trace them back to the file.
   it('undoImport removes every record type the batch created, not only glucose and meals', async () => {
     const { user: owner } = await newUser('undo-mixed-batch');
 
@@ -385,5 +377,55 @@ describe('undoImport', () => {
     expect(await prisma.medicationEvent.count({ where: { userId: owner.id } })).toBe(0);
     // Everything the import wrote is accounted for in the returned count.
     expect(removed).toBe(imported);
+  });
+
+  it('stores Omron blood pressure as blood pressure, once, and undoes it', async () => {
+    const { user: owner } = await newUser('import-omron');
+    const { user: other } = await newUser('import-omron-other');
+    // Typed in by hand before the file was imported: the same reading, so the
+    // file must not add it again and undoing the file must not remove it.
+    const takenAt = new Date('2026-01-20T08:00:00Z');
+    await prisma.bloodPressureMeasurement.create({
+      data: {
+        userId: owner.id,
+        takenAt,
+        systolic: 120,
+        diastolic: 80,
+        dedupeKey: dedupeKey({ type: 'bp', takenAt, value: 120, discriminator: '80' }),
+      },
+    });
+
+    const bytes = readBytes('tests/fixtures/import/omron.csv');
+    const file = {
+      filename: 'omron.csv',
+      mimeType: 'text/csv',
+      bytes,
+      timezone: 'UTC',
+    };
+    const prepared = await prepareImport({ userId: owner.id, ...file });
+    expect(prepared.connectorId).toBe('omron');
+    expect(prepared.summary).toMatchObject({ rowsImported: 1, rowsDuplicate: 1, rowsRejected: 0 });
+
+    const { batchId, imported } = await commitImport({
+      userId: owner.id,
+      filename: file.filename,
+      mimeType: file.mimeType,
+      byteSize: bytes.byteLength,
+      prepared,
+    });
+    expect(imported).toBe(1);
+    expect(await prisma.noteEntry.count({ where: { userId: owner.id } })).toBe(0);
+    const stored = await prisma.bloodPressureMeasurement.findFirstOrThrow({
+      where: { userId: owner.id, importBatchId: batchId },
+    });
+    expect(stored).toMatchObject({ systolic: 118, diastolic: 78, pulse: 70, source: 'IMPORT' });
+
+    // Someone else's undo of this batch changes nothing.
+    expect(await undoImport(other.id, batchId)).toBe(0);
+    expect(await prisma.bloodPressureMeasurement.count({ where: { userId: owner.id } })).toBe(2);
+
+    expect(await undoImport(owner.id, batchId)).toBe(1);
+    const left = await prisma.bloodPressureMeasurement.findMany({ where: { userId: owner.id } });
+    expect(left.map((r) => r.systolic)).toEqual([120]);
   });
 });

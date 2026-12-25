@@ -6,6 +6,7 @@
  * written for the person reading them, not for the developer.
  */
 import { z } from 'zod';
+import { BLOOD_PRESSURE_LIMITS } from '@/lib/domain/blood-pressure';
 import { BLOCK_OPTIONS, type BlockCount } from '@/lib/experiments/design';
 import { HABIT_IDS } from '@/lib/experiments/habits';
 
@@ -198,15 +199,22 @@ export const bloodPressureEntrySchema = z.object({
   systolic: z.coerce
     .number()
     .int()
-    .min(50, 'Please check that number.')
-    .max(300, 'Please check that number.'),
+    .min(BLOOD_PRESSURE_LIMITS.systolic.min, 'Please check that number.')
+    .max(BLOOD_PRESSURE_LIMITS.systolic.max, 'Please check that number.'),
   diastolic: z.coerce
     .number()
     .int()
-    .min(30, 'Please check that number.')
-    .max(200, 'Please check that number.'),
+    .min(BLOOD_PRESSURE_LIMITS.diastolic.min, 'Please check that number.')
+    .max(BLOOD_PRESSURE_LIMITS.diastolic.max, 'Please check that number.'),
   pulse: z
-    .union([z.coerce.number().int().min(20).max(250), z.literal('')])
+    .union([
+      z.coerce
+        .number()
+        .int()
+        .min(BLOOD_PRESSURE_LIMITS.pulse.min)
+        .max(BLOOD_PRESSURE_LIMITS.pulse.max),
+      z.literal(''),
+    ])
     .optional()
     .transform((v) => (v === '' || v === undefined ? null : Number(v))),
   note: z.string().trim().max(500).optional().or(z.literal('')),

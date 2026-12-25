@@ -83,6 +83,8 @@ function findExistingKeys(
       return prisma.sleepSession.findMany(args);
     case 'weight':
       return prisma.weightMeasurement.findMany(args);
+    case 'bloodPressure':
+      return prisma.bloodPressureMeasurement.findMany(args);
     case 'note':
       return prisma.noteEntry.findMany(args);
   }
@@ -130,6 +132,7 @@ export async function commitImport(params: {
   const exercise: Prisma.ExerciseSessionCreateManyInput[] = [];
   const sleep: Prisma.SleepSessionCreateManyInput[] = [];
   const weight: Prisma.WeightMeasurementCreateManyInput[] = [];
+  const bloodPressure: Prisma.BloodPressureMeasurementCreateManyInput[] = [];
   const notes: Prisma.NoteEntryCreateManyInput[] = [];
 
   for (const { record, dedupeKey } of prepared.fresh) {
@@ -201,6 +204,16 @@ export async function commitImport(params: {
           rawPayload: record.raw as Prisma.InputJsonValue,
         });
         break;
+      case 'bloodPressure':
+        bloodPressure.push({
+          ...common,
+          systolic: record.systolic,
+          diastolic: record.diastolic,
+          pulse: record.pulse ?? null,
+          importBatchId: batch.id,
+          rawPayload: record.raw as Prisma.InputJsonValue,
+        });
+        break;
       case 'note':
         notes.push({
           ...common,
@@ -222,6 +235,7 @@ export async function commitImport(params: {
     prisma.exerciseSession.createMany({ data: exercise, skipDuplicates: true }),
     prisma.sleepSession.createMany({ data: sleep, skipDuplicates: true }),
     prisma.weightMeasurement.createMany({ data: weight, skipDuplicates: true }),
+    prisma.bloodPressureMeasurement.createMany({ data: bloodPressure, skipDuplicates: true }),
     prisma.noteEntry.createMany({ data: notes, skipDuplicates: true }),
   ]);
 
@@ -257,6 +271,7 @@ export async function undoImport(userId: string, batchId: string): Promise<numbe
     prisma.exerciseSession.deleteMany({ where }),
     prisma.sleepSession.deleteMany({ where }),
     prisma.weightMeasurement.deleteMany({ where }),
+    prisma.bloodPressureMeasurement.deleteMany({ where }),
     prisma.noteEntry.deleteMany({ where }),
   ]);
   await prisma.importBatch.delete({ where: { id: batch.id } });

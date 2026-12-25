@@ -11,7 +11,13 @@ import type { ParseResult, SleepRecord } from '@/lib/import/types';
 const NOW = new Date('2026-08-24T12:00:00Z');
 
 type Stage =
-  'InBed' | 'Asleep' | 'AsleepUnspecified' | 'AsleepCore' | 'AsleepDeep' | 'AsleepREM' | 'Awake';
+  | 'InBed'
+  | 'Asleep'
+  | 'AsleepUnspecified'
+  | 'AsleepCore'
+  | 'AsleepDeep'
+  | 'AsleepREM'
+  | 'Awake';
 
 /** Times are `DD HH:mm` in January 2026, in New York standard time. */
 function segment(stage: Stage | string, from: string, to: string, source = 'Watch'): string {

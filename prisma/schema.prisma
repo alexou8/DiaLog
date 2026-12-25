@@ -203,16 +203,17 @@ model ImportBatch {
   createdAt     DateTime     @default(now())
   finishedAt    DateTime?
 
-  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device             Device?             @relation(fields: [deviceId], references: [id], onDelete: SetNull)
-  issues             ImportIssue[]
-  glucoseReadings    GlucoseReading[]
-  meals              Meal[]
-  exerciseSessions   ExerciseSession[]
-  sleepSessions      SleepSession[]
-  medicationEvents   MedicationEvent[]
-  weightMeasurements WeightMeasurement[]
-  noteEntries        NoteEntry[]
+  user                      User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device                    Device?                    @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  issues                    ImportIssue[]
+  glucoseReadings           GlucoseReading[]
+  meals                     Meal[]
+  exerciseSessions          ExerciseSession[]
+  sleepSessions             SleepSession[]
+  medicationEvents          MedicationEvent[]
+  weightMeasurements        WeightMeasurement[]
+  bloodPressureMeasurements BloodPressureMeasurement[]
+  noteEntries               NoteEntry[]
 
   @@index([userId, createdAt])
 }
@@ -429,19 +430,23 @@ model WeightMeasurement {
 }
 
 model BloodPressureMeasurement {
-  id        String     @id @default(cuid())
-  userId    String
-  takenAt   DateTime
-  systolic  Int
-  diastolic Int
-  pulse     Int?
-  note      String?
-  source    DataSource @default(MANUAL)
-  dedupeKey String
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id            String     @id @default(cuid())
+  userId        String
+  takenAt       DateTime
+  systolic      Int
+  diastolic     Int
+  pulse         Int?
+  note          String?
+  source        DataSource @default(MANUAL)
+  importBatchId String?
+  externalId    String?
+  rawPayload    Json?
+  dedupeKey     String
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
 
   @@unique([userId, dedupeKey])
   @@index([userId, takenAt])

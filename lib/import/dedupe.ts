@@ -31,6 +31,8 @@ function valueFor(record: NormalizedRecord): number | null {
       return record.durationMin;
     case 'sleep':
       return record.durationMin;
+    case 'bloodPressure':
+      return record.systolic;
     default:
       return null;
   }
@@ -48,6 +50,8 @@ function discriminatorFor(record: NormalizedRecord): string | null {
       return record.activity;
     case 'note':
       return record.text;
+    case 'bloodPressure':
+      return String(record.diastolic);
     default:
       return null;
   }
@@ -57,10 +61,19 @@ function externalIdFor(record: NormalizedRecord): string | null {
   return 'externalId' in record ? (record.externalId ?? null) : null;
 }
 
+/**
+ * The type label hashed into the key. It must match what manual entry uses
+ * (lib/actions/records.ts), or a reading typed in by hand and then imported
+ * from the device would be stored twice.
+ */
+function keyTypeFor(record: NormalizedRecord): string {
+  return record.kind === 'bloodPressure' ? 'bp' : record.kind;
+}
+
 /** Computes the stable dedupeKey for a single normalized record. */
 export function keyRecord(record: NormalizedRecord): KeyedRecord {
   const key = dedupeKey({
-    type: record.kind,
+    type: keyTypeFor(record),
     takenAt: record.takenAt,
     value: valueFor(record),
     discriminator: discriminatorFor(record),

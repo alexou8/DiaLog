@@ -14,6 +14,7 @@
  * them, but this is not verified against an official Omron glucose meter
  * export.
  */
+import { BLOOD_PRESSURE_LIMITS } from '@/lib/domain/blood-pressure';
 import { parseTimestamp } from '../parse';
 import { normalizeGlucoseValue } from '../normalize';
 import { inferGlucoseUnit } from '@/lib/domain/units';
@@ -67,6 +68,57 @@ function rawObject(headers: string[], row: string[]): Record<string, unknown> {
     obj[h] = row[i] ?? '';
   });
   return obj;
+}
+
+interface BloodPressureCells {
+  values: { systolic: number; diastolic: number; pulse: number | null } | null;
+  issues: Pick<RowIssue, 'code' | 'message'>[];
+}
+
+const within = (value: number, { min, max }: { min: number; max: number }) =>
+  value >= min && value <= max;
+
+/**
+ * Reads one row's blood pressure cells under the same limits as manual entry.
+ * An unusable pulse costs only the pulse: the pressure itself is still good.
+ */
+function readBloodPressure(sys: string, dia: string, pulse: string): BloodPressureCells {
+  const reject = (code: RowIssue['code'], message: string): BloodPressureCells => ({
+    values: null,
+    issues: [{ code, message }],
+  });
+  if (sys === '' || dia === '') {
+    return reject('MISSING_VALUE', 'Blood pressure needs both an upper and a lower number.');
+  }
+  const systolic = Number(sys);
+  const diastolic = Number(dia);
+  if (!Number.isInteger(systolic) || !Number.isInteger(diastolic)) {
+    return reject('INVALID_VALUE', 'Systolic/diastolic value is not a whole number.');
+  }
+  if (
+    !within(systolic, BLOOD_PRESSURE_LIMITS.systolic) ||
+    !within(diastolic, BLOOD_PRESSURE_LIMITS.diastolic)
+  ) {
+    return reject('OUT_OF_RANGE', 'Blood pressure is outside what a monitor could plausibly read.');
+  }
+  if (diastolic >= systolic) {
+    return reject('OUT_OF_RANGE', 'The lower number is not smaller than the upper number.');
+  }
+
+  if (pulse === '') return { values: { systolic, diastolic, pulse: null }, issues: [] };
+  const beats = Number(pulse);
+  if (Number.isInteger(beats) && within(beats, BLOOD_PRESSURE_LIMITS.pulse)) {
+    return { values: { systolic, diastolic, pulse: beats }, issues: [] };
+  }
+  return {
+    values: { systolic, diastolic, pulse: null },
+    issues: [
+      {
+        code: Number.isFinite(beats) ? 'OUT_OF_RANGE' : 'INVALID_VALUE',
+        message: 'The blood pressure was read, but its pulse value could not be used.',
+      },
+    ],
+  };
 }
 
 export const omronConnector: DeviceConnector = {
@@ -166,28 +218,22 @@ export const omronConnector: DeviceConnector = {
 
       const raw = rawObject(headers, row);
       let produced = false;
+      // A row already explained by a specific issue is not reported twice.
+      let explained = false;
 
       const sysRaw = iSys >= 0 ? (row[iSys] ?? '').trim() : '';
       const diaRaw = iDia >= 0 ? (row[iDia] ?? '').trim() : '';
-      if (sysRaw !== '' && diaRaw !== '') {
-        const sys = Number(sysRaw);
-        const dia = Number(diaRaw);
-        const pulseRaw = iPulse >= 0 ? (row[iPulse] ?? '').trim() : '';
-        if (Number.isFinite(sys) && Number.isFinite(dia)) {
-          records.push({
-            kind: 'note',
-            takenAt: ts.date,
-            text: `Blood pressure ${sys}/${dia}${pulseRaw ? ` mmHg, pulse ${pulseRaw}` : ' mmHg'}`,
-            raw,
-          });
+      if (sysRaw !== '' || diaRaw !== '') {
+        const read = readBloodPressure(
+          sysRaw,
+          diaRaw,
+          iPulse >= 0 ? (row[iPulse] ?? '').trim() : '',
+        );
+        for (const issue of read.issues) issues.push({ rowNumber, ...issue, rawRow });
+        explained = read.issues.length > 0;
+        if (read.values) {
+          records.push({ kind: 'bloodPressure', takenAt: ts.date, ...read.values, raw });
           produced = true;
-        } else {
-          issues.push({
-            rowNumber,
-            code: 'INVALID_VALUE',
-            message: 'Systolic/diastolic value is not a valid number.',
-            rawRow,
-          });
         }
       }
 
@@ -204,6 +250,7 @@ export const omronConnector: DeviceConnector = {
             message: 'Weight value is not a valid number.',
             rawRow,
           });
+          explained = true;
         }
       }
 
@@ -217,6 +264,7 @@ export const omronConnector: DeviceConnector = {
             message: normalized.message ?? 'Invalid glucose value.',
             rawRow,
           });
+          explained = true;
         } else {
           records.push({
             kind: 'glucose',
@@ -229,7 +277,7 @@ export const omronConnector: DeviceConnector = {
         }
       }
 
-      if (!produced) {
+      if (!produced && !explained) {
         issues.push({
           rowNumber,
           code: 'UNSUPPORTED_ROW',

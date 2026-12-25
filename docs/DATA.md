@@ -76,14 +76,13 @@ is no `occurredAt` or `loggedAt`; the vocabulary is consistent.
 ### Provenance asymmetry
 
 `GlucoseReading`, `Meal`, `ExerciseSession`, `SleepSession`, `MedicationEvent`,
-`WeightMeasurement` and `NoteEntry` carry import provenance
-(`importBatchId`, `externalId`, `rawPayload`). `BloodPressureMeasurement`,
-`HydrationEvent`, `SymptomEntry` and `MoodEntry` do not, because no connector
-emits those kinds — the `NormalizedRecord` union in `lib/import/types.ts` has
-no variant for them. This is deliberate, not an oversight, but it means adding
-an import connector for any of those four requires a migration adding the
-provenance columns first, following the pattern of
-`20260825020301_import_provenance_all_record_types`.
+`WeightMeasurement`, `BloodPressureMeasurement` and `NoteEntry` carry import
+provenance (`importBatchId`, `externalId`, `rawPayload`). `HydrationEvent`,
+`SymptomEntry` and `MoodEntry` do not, because no connector emits those kinds —
+the `NormalizedRecord` union in `lib/import/types.ts` has no variant for them.
+This is deliberate, not an oversight, but it means adding an import connector
+for any of those three requires a migration adding the provenance columns first,
+following the pattern of `20261225220000_blood_pressure_import_provenance`.
 
 ## Validation
 

@@ -22,7 +22,15 @@ export function previewDetail(record: NormalizedRecord, unit: GlucoseUnit, local
       return record.name;
     case 'exercise':
       return `${record.activity}, ${record.durationMin} min`;
-    default:
-      return 'Not recorded';
+    case 'sleep':
+      return `Sleep, ${Math.floor(record.durationMin / 60)} h ${record.durationMin % 60} min`;
+    case 'weight':
+      return `Weight, ${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(record.weightKg)} kg`;
+    case 'bloodPressure': {
+      const pulse = record.pulse == null ? '' : `, pulse ${record.pulse}`;
+      return `Blood pressure ${record.systolic}/${record.diastolic} mmHg${pulse}`;
+    }
+    case 'note':
+      return `Note: ${record.text}`;
   }
 }

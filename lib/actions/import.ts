@@ -151,6 +151,7 @@ export async function commitImportAction(
     });
     revalidatePath('/app');
     revalidatePath('/app/glucose');
+    revalidatePath('/app/health');
     revalidatePath('/app/import');
 
     return {
