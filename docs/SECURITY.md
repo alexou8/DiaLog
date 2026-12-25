@@ -337,9 +337,10 @@ Additionally, every route under `/app/*` gets `X-Robots-Tag: noindex, nofollow, 
 
 Covered fully in [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md); the security-relevant summary:
 
-1. The AI layer only ever receives an `EvidenceBundle` (aggregates + graded findings), never raw records — enforced both structurally (no import of `lib/analytics` types into `lib/ai`) and at runtime (`assertNoRawRecords()` in `lib/ai/pipeline.ts`, which throws if a raw-record-shaped value is detected).
-2. `AI_PROVIDER` defaults to `local`, which makes zero network calls — health data leaves the deployment only if an operator explicitly configures `anthropic` or `openai` with an API key.
-3. Even then, `redactForProvider()` (`lib/ai/redact.ts`) strips anything free-text-shaped from the bundle before it reaches an external provider, unless the user has explicitly set `Profile.externalAiConsentAt` — i.e. per-user, opt-in consent gates sending anything beyond aggregate numbers to a third party.
+1. Of the stored record, the AI layer only ever receives an `EvidenceBundle` (aggregates + graded findings), never raw records — enforced both structurally (no import of `lib/analytics` types into `lib/ai`) and at runtime (`assertNoRawRecords()` in `lib/ai/pipeline.ts`, which throws if a raw-record-shaped value is detected).
+2. `AI_PROVIDER` defaults to `local`, which makes zero network calls — health data can leave the deployment only if an operator explicitly configures `anthropic` or `openai` with an API key.
+3. Even then, nothing is sent for a user who has not set `Profile.externalAiConsentAt`: the gate in `lib/ai/provider.ts`, applied inside every pipeline entry point, substitutes the local provider. The gate covers the bundle as well as the text.
+4. **With consent, what the user types is sent word for word**: assistant questions and quick-log text. DiaLog does not scan that text for health details, so anything the user writes in it, including a reading or a dose, reaches the provider. The consent control in Settings says so. `redactForProvider()` (`lib/ai/redact.ts`) covers bundle fields only and is defence in depth behind the gate.
 
 ## If you are deploying this for real
 

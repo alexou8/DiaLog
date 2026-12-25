@@ -46,8 +46,8 @@ export default function AccessibilityPage() {
           content falls back to English.
         </li>
         <li>
-          Automated checks (axe) run against the main journeys, but automated testing catches only
-          part of what matters. Reports from people using assistive technology are very welcome.
+          Automated checks (axe) run on every page, but automated testing catches only part of what
+          matters. Reports from people using assistive technology are very welcome.
         </li>
       </ul>
 

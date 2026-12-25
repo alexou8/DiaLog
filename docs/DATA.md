@@ -225,9 +225,11 @@ export is negligible.
 ### Analytics and AI
 
 `analyzeUser()` loads raw records; `toEvidenceBundle()` is the only function
-allowed to build the `EvidenceBundle` the AI layer sees. Raw health records
-never reach a provider — an integration test asserts the bundle contains
-nothing shaped like a list of readings.
+allowed to build the `EvidenceBundle`, which is all the AI layer sees of the
+stored record. Stored records never reach a provider — an integration test
+asserts the bundle contains nothing shaped like a list of readings. Text the user
+types into the assistant or quick log is different: it is passed word for word,
+and goes to an external provider only if that user has consented.
 
 ## Known issues and migration notes
 

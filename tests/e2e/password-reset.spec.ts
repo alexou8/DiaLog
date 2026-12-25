@@ -94,6 +94,8 @@ test('request mail, reset, revoke an existing session, and sign in with the new 
     ).toBeVisible();
     expect((await response!.text()).includes(raw)).toBe(false);
     expect(page.url().includes(raw)).toBe(false);
+    // The page axe-routes.ts says this spec covers.
+    expect(new URL(page.url()).pathname).toBe('/reset-password');
     expect(
       (
         await new AxeBuilder({

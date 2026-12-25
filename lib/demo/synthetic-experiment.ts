@@ -1,18 +1,19 @@
 /**
  * A finished personal experiment for the demo account. SYNTHETIC, like the
- * rest of the seed: the invented walk effect in seed.ts is what it measures.
+ * rest of the seed: the invented walk effect in synthetic-history.ts is what it measures.
  *
  * The plan, the per-day results and the verdict come from the same modules the
  * app uses, run over the seeded records. Nothing here writes a result by hand,
  * so the demo shows whatever the analysis makes of the synthetic days,
  * including the ones the seed left unlogged.
  */
-import type { GlucoseContext, MealType, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { mulberry32 } from '@/lib/analytics/ml/cluster';
 import { analyzeExperiment } from '@/lib/experiments/analysis';
 import { addDays, buildSchedule, daySettledAt, planSnapshot } from '@/lib/experiments/design';
 import { HABITS } from '@/lib/experiments/habits';
 import { dayResults, type PlannedDay } from '@/lib/experiments/outcomes';
+import type { SyntheticHistory } from './synthetic-history';
 
 const HABIT = HABITS['walk-after-dinner'];
 const BLOCKS = 10;
@@ -48,8 +49,8 @@ export function demoExperiment(args: {
   plan: ReadonlyMap<number, DemoPlanDay>;
   /** Days with any records at all; the others get no answer either. */
   loggedDays: ReadonlySet<string>;
-  meals: readonly Prisma.MealCreateManyInput[];
-  glucose: readonly Prisma.GlucoseReadingCreateManyInput[];
+  meals: SyntheticHistory['meals'];
+  glucose: SyntheticHistory['glucose'];
 }): Prisma.ExperimentUncheckedCreateInput {
   const days: PlannedDay[] = [...args.plan.values()].map(({ walked: _walked, ...day }) => ({
     ...day,
@@ -65,19 +66,8 @@ export function demoExperiment(args: {
     mealType: HABIT.mealType,
     timezone: args.timezone,
     now: endedAt,
-    meals: args.meals.map((m, i) => ({
-      id: `meal-${i}`,
-      takenAt: m.takenAt as Date,
-      mealType: m.mealType as MealType,
-      carbsG: m.carbsG ?? null,
-      description: m.description,
-    })),
-    glucose: args.glucose.map((g, i) => ({
-      id: `glucose-${i}`,
-      takenAt: g.takenAt as Date,
-      valueMgdl: g.valueMgdl,
-      context: g.context as GlucoseContext,
-    })),
+    meals: args.meals.map((m, i) => ({ ...m, id: `meal-${i}` })),
+    glucose: args.glucose.map((g, i) => ({ ...g, id: `glucose-${i}` })),
   });
   const result = {
     days: results,

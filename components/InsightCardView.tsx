@@ -2,7 +2,8 @@ import type { InsightCard } from '@/lib/analytics/insights';
 import { EVIDENCE_LABELS } from '@/lib/domain/evidence';
 import { Badge, ButtonLink, Card, WhyThis } from '@/components/ui';
 
-const EVIDENCE_TONE = {
+/** Badge tone per grade, shared with the public demo so a grade looks the same in both. */
+export const EVIDENCE_TONE = {
   INSUFFICIENT: 'neutral',
   EARLY: 'info',
   EMERGING: 'brand',

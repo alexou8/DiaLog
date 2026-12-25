@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <Prose title="Privacy notice" updated="August 2026">
+    <Prose title="Privacy notice" updated="December 2026">
       <p>
         Health data is among the most sensitive information about a person. This page describes what
         DiaLog does with yours in specific terms rather than reassuring generalities.
@@ -44,11 +44,24 @@ export default function PrivacyPage() {
         rest of DiaLog. In that mode <strong>no health information leaves the deployment</strong>.
       </p>
       <p>
-        If an external AI provider is configured and you switch it on, DiaLog sends only the
-        structured findings produced by the analysis. These are figures such as &ldquo;average
-        post-dinner reading across 14 comparable days&rdquo;, never your raw records, and never your
-        free-text notes unless you separately consent to that. You can turn the assistant off
-        entirely in Settings, and everything else keeps working.
+        If this deployment has an external AI provider and you consent to it in Settings, two kinds
+        of information are sent to that provider:
+      </p>
+      <ul>
+        <li>
+          <strong>Findings worked out from your records.</strong> These are figures such as
+          &ldquo;average post-dinner reading across 14 comparable days&rdquo;. Your stored readings,
+          meals and notes are not sent.
+        </li>
+        <li>
+          <strong>What you type for the assistant to read.</strong> Your questions, and the text you
+          enter in quick logging, are sent word for word. If you mention a reading, a medication or
+          a symptom there, the provider receives it.
+        </li>
+      </ul>
+      <p>
+        Without your consent neither is sent, and the local engine answers instead. You can withdraw
+        consent or turn the assistant off entirely in Settings, and everything else keeps working.
       </p>
 
       <h2>Your control</h2>

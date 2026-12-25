@@ -26,9 +26,9 @@ project.
 > DiaLog is a personal glucose and metabolic health record built with Next.js
 > 15, TypeScript and PostgreSQL. It imports readings from vendor and device
 > export files, grades every statistical finding by the sample size behind it,
-> and explains patterns in plain language through an assistant that never
-> receives a raw health record — only a pre-aggregated evidence bundle. Built
-> accessibility-first for users aged 20 to 80, with axe checks in CI.
+> and explains patterns through an assistant that works from computed findings, not
+> stored readings, and sends nothing to an outside AI provider without consent.
+> Built accessibility-first, with axe checks on every page in CI.
 
 ## Resume bullets
 
@@ -42,11 +42,11 @@ by how much engineering they demonstrate.
 > real export fixtures plus malformed-file and re-import cases across unit,
 > integration and browser tests.
 
-> Designed a privacy boundary that lets an AI assistant explain personal health
-> data without ever receiving it: the provider layer is handed only a
-> pre-aggregated, evidence-graded bundle, so a local deterministic provider and
-> an external API receive identical input, with schema validation and
-> deliberately over-eager medical-safety filters that fall back to a safe
+> Designed the privacy boundary for an AI assistant over personal health data:
+> stored records reach the model only as aggregated, evidence-graded findings,
+> and text the user types reaches an external provider only behind a consent gate
+> built into the pipeline and tested on every entry point, with schema validation
+> and deliberately over-eager medical-safety filters that fall back to a safe
 > template rather than risk emitting dosing language.
 
 > Built the authentication and account lifecycle — signed-cookie sessions,
@@ -58,8 +58,12 @@ by how much engineering they demonstrate.
 
 > Made accessibility a build gate rather than an audit: WCAG 2.2 AA target, a
 > real `<table>` alternative behind every hand-built SVG chart, no meaning
-> encoded in colour alone, and `@axe-core/playwright` running over twelve
-> public and authenticated routes on every CI run.
+> encoded in colour alone, and `@axe-core/playwright` running on every
+> page in CI, with a test that fails when a new page is left off the list.
+
+> Built a public, no-account demo that runs the production analytics engine in the
+> visitor's browser over synthetic data, showing how each finding's evidence grade
+> changes as the history behind it grows.
 
 ## Technology line
 
@@ -69,10 +73,12 @@ by how much engineering they demonstrate.
 
 ## Interview talking points
 
-1. **"Design an AI feature that cannot leak the data it reasons about."** The
-   answer is architectural rather than prompt-level, and the honest cost is
-   that the assistant can only answer questions the analytics layer already
-   models. See [CASE_STUDY.md](CASE_STUDY.md).
+1. **"How do you keep an AI feature from leaking the data it reasons about?"**
+   Stored records and typed text need different answers: aggregate the first so
+   the model never holds a reading, and put consent in front of the second,
+   because a question can only be sent as written. The cost is that the assistant
+   can only answer questions the analytics layer already models. See
+   [CASE_STUDY.md](CASE_STUDY.md).
 2. **"When is a test that reads source code the right tool?"** The
    session-revocation guardrail expresses an invariant about _where_ code lives
    that the type system cannot — and it exists because the alternative already
@@ -86,6 +92,7 @@ by how much engineering they demonstrate.
 
 - `[measured p95 for the analytics request path on an N-record dataset]` — no
   benchmark has been run; do not claim a performance figure until one has.
-- `[live demo URL]` — only if a healthy public deployment exists.
+- Live demo: <https://dialogca.vercel.app/demo>. It needs no account or database.
+  Check that it loads before sending it to anyone.
 - Test counts — prefer linking the CI run over pasting a number that will
   drift.

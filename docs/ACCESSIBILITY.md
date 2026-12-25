@@ -51,14 +51,16 @@ Two independent triggers both work: the OS-level `prefers-reduced-motion: reduce
 
 `tests/e2e/accessibility.spec.ts` (Playwright + `@axe-core/playwright`) is the automated suite:
 
-- Runs `AxeBuilder` with the `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `wcag22aa` rule tags against every page in `PUBLIC_PAGES` (`/`, `/privacy`, `/accessibility`, `/sign-in`, `/sign-up`) and, signed in as the demo account, every page in `APP_PAGES` (`/app`, `/app/glucose`, `/app/glucose/new`, `/app/insights`, `/app/import`, `/app/settings`, `/app/history`).
+- Runs `AxeBuilder` with the `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `wcag22aa` rule tags against every page in `PUBLIC_PAGES` and, signed in as the demo account, every page in `APP_PAGES` (`tests/e2e/axe-routes.ts`). Three pages need a state that matrix cannot provide, so they are checked in the spec that reaches it: `/forgot-password` and `/reset-password` in `password-reset.spec.ts`, and `/app/onboarding` in `auth-and-onboarding.spec.ts`. Together that is every page route in the app, 36 today.
+- `tests/unit/a11y-route-inventory.test.ts` compares those lists with the `page.tsx` files under `app/` and fails if a page is missing, so a new page is either checked or excluded with a written reason.
+- Each page is checked as it first renders. States reached by interacting, such as an open dialog or a form showing errors, are covered only where a spec visits them on purpose.
 - **Serious/critical** axe violations fail the test outright. **Moderate/minor** findings are logged to the console but do not fail the suite — a deliberate choice (see the code comment) so the signal that matters most isn't drowned out, while still surfacing lower-severity findings for a human to triage.
-- Heading structure, `<html lang>`, and the skip-link behaviour are asserted on every one of those same pages, on every run — not spot-checked once.
+- Heading structure, `<html lang>`, and the skip-link behaviour are asserted on every page in the two lists, on every run — not spot-checked once.
 - `tests/e2e/keyboard-and-mobile.spec.ts` separately covers a real keyboard-only task completion (not just "can Tab reach things") and runs its mobile-viewport checks under the `mobile-chromium` Playwright project (`playwright.config.ts`, `devices['Pixel 7']`).
 
 Run it with `npm run test:e2e` (all Playwright specs, including this one) or narrow to just this file with `npx playwright test tests/e2e/accessibility.spec.ts`.
 
-This is automated coverage of the main journeys, not a substitute for testing with real assistive technology and real users — see Known gaps below.
+This is automated coverage of every page, not a substitute for testing with real assistive technology and real users — see Known gaps below.
 
 ## Known gaps
 

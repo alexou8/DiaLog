@@ -64,23 +64,29 @@ export default function LandingPage() {
               or twenty charts you have to interpret yourself.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <ButtonLink href="/sign-up" className="text-lg">
-                Create your account
+              <ButtonLink href="/demo" className="text-lg">
+                Try the live demo, no account
               </ButtonLink>
-              <ButtonLink href="/about" variant="secondary" className="text-lg">
-                See how it works
+              <ButtonLink href="/sign-up" variant="secondary" className="text-lg">
+                Create your account
               </ButtonLink>
             </div>
             <p className="mt-5 text-sm text-ink-muted">
-              Free and open source. Works in mmol/L or mg/dL. Installs to your phone&apos;s home
+              <Link href="/about" className="underline underline-offset-4">
+                See how it works
+              </Link>
+              . Free and open source. Works in mmol/L or mg/dL. Installs to your phone&apos;s home
               screen.
             </p>
           </div>
           <div>
             <HeroVisual />
             <p className="dl-meta mt-3 text-ink-muted">
-              An example of what an insight looks like. On your own account, the numbers and the
-              evidence grade are your own.
+              An example of what an insight looks like.{' '}
+              <Link href="/demo" className="underline underline-offset-4">
+                In the demo
+              </Link>{' '}
+              the grades are computed while you watch.
             </p>
           </div>
         </div>
@@ -104,6 +110,8 @@ export default function LandingPage() {
           </ul>
         </div>
       </section>
+
+      {/* Slot: "Personal experiments" goes here, once /app/experiments ships. */}
 
       <section aria-labelledby="honest" className="mx-auto max-w-5xl px-5 py-14">
         <h2 id="honest" className="text-2xl font-bold sm:text-3xl">
@@ -157,8 +165,9 @@ export default function LandingPage() {
             </h2>
             <p className="mt-4 text-ink-muted">
               Health records are stored in your own account and never sold or used for advertising.
-              The assistant runs on a local, no-network explanation engine by default, so nothing is
-              sent to an external AI provider unless you turn that on yourself.
+              The assistant runs on a local, no-network explanation engine by default. If you
+              consent to an external AI provider, it receives your findings and what you type to the
+              assistant, but not your stored readings.
             </p>
             <p className="mt-4">
               <Link href="/privacy" className="font-semibold underline underline-offset-4">

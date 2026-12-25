@@ -150,6 +150,7 @@ function pairMetrics(pairs: readonly EpisodePair[], test: PairedTTestResult | nu
     matchedPairs: pairs.length,
     matchedDifferenceMgdl: mean(pairs.map((p) => p.difference)),
     matchedPValue: test?.pValue ?? null,
+    matchedEffectSize: test?.effectSize ?? null,
     matchedCiLowMgdl: test?.ciLow ?? null,
     matchedCiHighMgdl: test?.ciHigh ?? null,
   };
