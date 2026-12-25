@@ -269,20 +269,20 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+          key: playwright-chromium-webkit-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
 
       # The suite seeds itself: tests/e2e/global-setup.ts resets the database
       # and re-seeds before any test runs, so a run never inherits state.
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
 
       # On a cache hit the browser binary is already present, but the OS-level
       # shared libraries it needs (apt packages) are not cached, and are cheap
       # to reinstall on their own.
       - name: Install Playwright OS dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: npx playwright install-deps chromium webkit
 
       # A step-level timeout fails the step instead of cancelling the job. A
       # job-level timeout counts as a cancellation, and no `if` other than

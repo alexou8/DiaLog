@@ -162,6 +162,7 @@ only part of what matters for accessibility;
 | [docs/ML_PIPELINE.md](docs/ML_PIPELINE.md)                 | Offline Python research pipeline, not deployed             |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)                 | Scripts, stack, layout, test databases, screenshots        |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)                   | Environment, migrations, deploy procedure                  |
+| [CHANGELOG.md](CHANGELOG.md)                               | What changed per version, upgrade steps, known limits      |
 | [AGENTS.md](AGENTS.md)                                     | Engineering contract: invariants, CI policy, verification  |
 
 ## Medical disclaimer

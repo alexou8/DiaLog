@@ -57,6 +57,7 @@ Two independent triggers both work: the OS-level `prefers-reduced-motion: reduce
 - **Serious/critical** axe violations fail the test outright. **Moderate/minor** findings are logged to the console but do not fail the suite — a deliberate choice (see the code comment) so the signal that matters most isn't drowned out, while still surfacing lower-severity findings for a human to triage.
 - Heading structure, `<html lang>`, and the skip-link behaviour are asserted on every page in the two lists, on every run — not spot-checked once.
 - `tests/e2e/keyboard-and-mobile.spec.ts` separately covers a real keyboard-only task completion (not just "can Tab reach things") and runs its mobile-viewport checks under the `mobile-chromium` Playwright project (`playwright.config.ts`, `devices['Pixel 7']`).
+- `tests/e2e/webkit-smoke.spec.ts` repeats three journeys in Playwright's WebKit, the engine Safari is built on: the landing example, the demo by keyboard, and adding a reading. Nothing has been run in Safari itself.
 
 Run it with `npm run test:e2e` (all Playwright specs, including this one) or narrow to just this file with `npx playwright test tests/e2e/accessibility.spec.ts`.
 

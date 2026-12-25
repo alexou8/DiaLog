@@ -91,7 +91,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [/keyboard-and-mobile\.spec\.ts/, /.*\.setup\.ts/],
+      testIgnore: [/keyboard-and-mobile\.spec\.ts/, /webkit-smoke\.spec\.ts/, /.*\.setup\.ts/],
       dependencies: ['setup'],
     },
     {
@@ -102,6 +102,13 @@ export default defineConfig({
       // default viewport below is only a fallback.
       use: { ...devices['Pixel 7'] },
       testMatch: /keyboard-and-mobile\.spec\.ts/,
+      dependencies: ['setup'],
+    },
+    {
+      // Safari's engine, for the demo, keyboard use and adding a reading only.
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'], launchOptions: {} },
+      testMatch: /webkit-smoke\.spec\.ts/,
       dependencies: ['setup'],
     },
   ],

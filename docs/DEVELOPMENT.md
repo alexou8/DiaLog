@@ -24,23 +24,23 @@ and nothing else is tested.
 
 ## Scripts
 
-| Script                     | What it does                                                            |
-| -------------------------- | ----------------------------------------------------------------------- |
-| `npm run dev`              | Dev server on port 3000.                                                |
-| `npm run build`            | `prisma generate` then `next build`.                                    |
-| `npm run typecheck`        | `tsc --noEmit`, strict.                                                 |
-| `npm run lint`             | ESLint 9, flat config. Zero warnings allowed.                           |
-| `npm run audit`            | `npm audit` on production dependencies, high and above.                 |
-| `npm run format[:check]`   | Prettier write / check. CI fails on `format:check`.                     |
-| `npm test`                 | Unit suite. No database needed.                                         |
-| `npm run test:integration` | Integration and security suite. Needs a real Postgres.                  |
-| `npm run test:e2e`         | Playwright end-to-end and axe accessibility, on port 3100.              |
-| `npm run db:migrate`       | `prisma migrate dev`.                                                   |
-| `npm run db:deploy`        | `prisma migrate deploy`, production-safe.                               |
-| `npm run db:seed`          | Populate the demo account.                                              |
-| `npm run db:studio`        | Browse the database.                                                    |
-| `npm run screenshots`      | Regenerate `docs/screenshots/`. Needs a build and a seeded database.    |
-| `npm run demo:gif`         | Record `docs/demo.gif` from the real `/demo`. Needs a build and ffmpeg. |
+| Script                     | What it does                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `npm run dev`              | Dev server on port 3000.                                                                                    |
+| `npm run build`            | `prisma generate` then `next build`.                                                                        |
+| `npm run typecheck`        | `tsc --noEmit`, strict.                                                                                     |
+| `npm run lint`             | ESLint 9, flat config. Zero warnings allowed.                                                               |
+| `npm run audit`            | `npm audit` on production dependencies, high and above.                                                     |
+| `npm run format[:check]`   | Prettier write / check. CI fails on `format:check`.                                                         |
+| `npm test`                 | Unit suite. No database needed.                                                                             |
+| `npm run test:integration` | Integration and security suite. Needs a real Postgres.                                                      |
+| `npm run test:e2e`         | Playwright end-to-end and axe accessibility, on port 3100. First: `npx playwright install chromium webkit`. |
+| `npm run db:migrate`       | `prisma migrate dev`.                                                                                       |
+| `npm run db:deploy`        | `prisma migrate deploy`, production-safe.                                                                   |
+| `npm run db:seed`          | Populate the demo account.                                                                                  |
+| `npm run db:studio`        | Browse the database.                                                                                        |
+| `npm run screenshots`      | Regenerate `docs/screenshots/`. Needs a build and a seeded database.                                        |
+| `npm run demo:gif`         | Record `docs/demo.gif` from the real `/demo`. Needs a build and ffmpeg.                                     |
 
 ## Environment
 
