@@ -96,11 +96,14 @@ export function mealsInWindow({ userId, from, to }: WindowArgs) {
 }
 
 /**
- * The meals and readings a personal experiment may use. Anything timed on or
- * after its first day that was already stored when the order was drawn is left
- * out: imports accept times up to a day ahead, and an outcome that existed
- * before the draw was not produced by it. Earlier records stay, because they
- * can show a snack or a starting reading just before the first meal.
+ * The meals and readings a personal experiment may use.
+ *
+ * No reading that was already stored when the order was drawn counts, not even
+ * one from minutes before that could start the first day's measurement: a
+ * number known before the draw was not produced by it. The same goes for a meal
+ * timed on or after the first day, because imports accept times up to a day
+ * ahead. Meals from before the first day stay. They supply no number and can
+ * only leave a day out, for eating too soon before the meal being measured.
  *
  * Takes the client so both reads can share the caller's transaction, and runs
  * them one after the other because a transaction is a single connection.
@@ -110,19 +113,16 @@ export async function experimentRecords(
   { userId, from, to }: WindowArgs,
   plan: { fixedAt: Date; firstDayAt: Date },
 ) {
-  const where = {
-    userId,
-    takenAt: { gte: from, lte: to },
-    OR: [{ takenAt: { lt: plan.firstDayAt } }, { createdAt: { gt: plan.fixedAt } }],
-  };
+  const inWindow = { userId, takenAt: { gte: from, lte: to } };
+  const addedSince = { createdAt: { gt: plan.fixedAt } };
   const orderBy = { takenAt: 'asc' } as const;
   const meals = await db.meal.findMany({
-    where,
+    where: { ...inWindow, OR: [{ takenAt: { lt: plan.firstDayAt } }, addedSince] },
     orderBy,
     select: { id: true, takenAt: true, mealType: true, carbsG: true, description: true },
   });
   const glucose = await db.glucoseReading.findMany({
-    where,
+    where: { ...inWindow, ...addedSince },
     orderBy,
     select: { id: true, takenAt: true, valueMgdl: true, context: true },
   });

@@ -200,7 +200,7 @@ test('a running day shows its assignment, records the answer, and gives nothing 
   await expect(days.getByText(/^Measured/)).toHaveCount(settled);
   await expect(days.getByText('Shown that morning')).toHaveCount(11);
   const main = page.locator('main');
-  for (const peek of [/\d\s*mg\/dL (smaller|larger)/, /p = 0/, /95% interval/, /^Supported/m]) {
+  for (const peek of [/\d\s*mg\/dL (lower|higher)/, /p = 0/, /95% interval/, /^Supported/m]) {
     expect(await main.innerText()).not.toMatch(peek);
   }
   await checkPage(page, 'today');

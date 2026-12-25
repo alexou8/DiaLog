@@ -31,6 +31,7 @@ import {
   buildSchedule,
   daySettledAt,
   firstPlanDay,
+  PLAN_VERSION,
   planSnapshot,
   type BlockCount,
   type PlanSnapshot,
@@ -39,7 +40,7 @@ import { HABIT_IDS, HABITS, isHabitId, type Habit, type HabitId } from '@/lib/ex
 import { dayResults, type PlannedDay } from '@/lib/experiments/outcomes';
 
 const planSchema = z.object({
-  version: z.number(),
+  version: z.literal(PLAN_VERSION),
   habitId: z.enum(HABIT_IDS),
   blocks: z.number(),
   design: z.string(),

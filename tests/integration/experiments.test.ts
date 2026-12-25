@@ -32,7 +32,7 @@ import {
 import { signSession } from '@/lib/auth/session';
 import { deleteAllHealthData } from '@/lib/db/health-records';
 import { dayKeyInZone, zonedDateToUtc } from '@/lib/domain/time';
-import { addDays } from '@/lib/experiments/design';
+import { addDays, PLAN_VERSION } from '@/lib/experiments/design';
 import { analyzeUser } from '@/lib/services/analytics-service';
 import {
   createExperiment,
@@ -275,6 +275,68 @@ describe('integrity of the result', () => {
     const { result } = (await getExperiment(owner.user.id, view.id))!;
     expect(result!.days[0]).toMatchObject({ status: 'no-reading-after', changeMgdl: null });
     await deleteAllHealthData(owner.user.id);
+  });
+
+  it('does not measure from a reading taken before the draw, even minutes before', async () => {
+    const today = dayKeyInZone(new Date(), TZ);
+    const midnight = zonedDateToUtc(`${addDays(today, 1)}T00:00:00`, TZ).getTime();
+    const fixedAt = new Date(midnight - 5 * MIN);
+    const add = async (at: number, valueMgdl: number) =>
+      prisma.glucoseReading.create({
+        data: {
+          userId: owner.user.id,
+          takenAt: new Date(at),
+          createdAt: new Date(at),
+          valueMgdl,
+          dedupeKey: `late-${at}`,
+        },
+      });
+    const eat = async (at: number, mealType: 'DINNER' | 'SNACK') =>
+      prisma.meal.create({
+        data: {
+          userId: owner.user.id,
+          takenAt: new Date(at),
+          createdAt: new Date(at),
+          mealType,
+          description: 'Late',
+          dedupeKey: `late-${at}`,
+        },
+      });
+    await add(midnight - 10 * MIN, 104);
+    const created = await createExperiment(
+      owner.user.id,
+      { habitId: 'walk-after-dinner', blocks: 4, timezone: TZ },
+      fixedAt,
+      1,
+    );
+    if (!created.ok) throw new Error(created.reason);
+    await eat(midnight + 10 * MIN, 'DINNER');
+    await add(midnight + 100 * MIN, 160);
+    const view = (await getExperiment(owner.user.id, created.id))!;
+    const firstDay = async () =>
+      (await dayStatuses(owner.user.id, view, new Date(view.readyAt.getTime())))[0]!.status;
+    expect(await firstDay()).toBe('no-reading-before');
+
+    // Taken after the draw, the same reading is a fair starting point.
+    await add(midnight + 5 * MIN, 104);
+    expect(await firstDay()).toBe('usable');
+    // An earlier snack still matters, whenever it was logged: it can only
+    // leave the day out, never supply a number.
+    await eat(midnight - 20 * MIN, 'SNACK');
+    expect(await firstDay()).toBe('recent-earlier-meal');
+  });
+
+  it('refuses a plan whose rules it does not have', async () => {
+    const view = await start(owner.user.id, 6);
+    expect(view.plan.version).toBe(PLAN_VERSION);
+    await prisma.experiment.update({
+      where: { id: view.id },
+      data: { plan: { ...view.plan, version: PLAN_VERSION - 1 } },
+    });
+    await expect(finishExperiment(owner.user.id, view.id, 'completed', AFTER)).rejects.toThrow();
+    expect((await prisma.experiment.findUniqueOrThrow({ where: { id: view.id } })).status).toBe(
+      'ACTIVE',
+    );
   });
 
   it('never stores a result that disagrees with an answer it reported as saved', async () => {

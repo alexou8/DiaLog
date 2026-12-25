@@ -99,7 +99,7 @@ export function PairedDaysChart({
   const complete = pairs.filter(
     (p) => p.habitDay.changeMgdl !== null && p.usualDay.changeMgdl !== null,
   );
-  const smaller = complete.filter((p) => p.habitDay.changeMgdl! < p.usualDay.changeMgdl!).length;
+  const lower = complete.filter((p) => p.habitDay.changeMgdl! < p.usualDay.changeMgdl!).length;
   const cell = (d: DayResult) =>
     d.changeMgdl === null ? DAY_STATUS_LABELS[d.status] : formatChange(d.changeMgdl, unit);
 
@@ -109,7 +109,7 @@ export function PairedDaysChart({
       summary={
         complete.length === 0
           ? 'No pair has both days measured. Each mark is one day.'
-          : `In ${smaller} of the ${complete.length} complete pairs, glucose rose less on the ${habit.habitDay.toLowerCase()}. Each row is one pair of neighbouring days.`
+          : `In ${lower} of the ${complete.length} complete pairs, the change was lower on the ${habit.habitDay.toLowerCase()}. Each row is one pair of neighbouring days.`
       }
       table={{
         caption: `Each pair of days with the change in glucose after ${habit.mealName} on both, or why it was not measured.`,
@@ -206,7 +206,7 @@ export function DifferenceChart({
   return (
     <ChartFrame
       title={`Average difference, ${habit.habitDays} minus ${habit.usualDays}`}
-      summary={`The mark is the average difference and the bar is its plausible range (95% interval). Left of zero means a smaller rise on ${habit.habitDays}. The dashed line is ${worthwhile} less, the size this plan set out to find.`}
+      summary={`The mark is the average difference and the bar is its plausible range (95% interval). Left of zero means a lower change on ${habit.habitDays}. The dashed line is ${worthwhile} less, the size this plan set out to find.`}
       table={{
         caption: `Average difference in glucose change, ${habit.habitDays} minus ${habit.usualDays}, with its 95% interval.`,
         head: ['Measure', 'Value'],

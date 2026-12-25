@@ -96,16 +96,16 @@ export interface FeatureImportanceResult {
 /**
  * What a factor's coefficient says, in words. A model fitted on the change from
  * before the meal knows nothing about the level: a smaller rise can still end
- * higher, when the meal started higher.
+ * at a higher level. Nor is it always a rise, so the words do not say so.
  */
 export function describeDirection(
   outcome: FeatureImportanceResult['outcome'],
   coefficient: number,
 ): string {
-  const up = coefficient > 0;
+  const way = coefficient > 0 ? 'higher' : 'lower';
   return outcome.startsWith('change')
-    ? `a ${up ? 'larger' : 'smaller'} rise from before the meal`
-    : `${up ? 'higher' : 'lower'} glucose after meals`;
+    ? `glucose ending ${way}, measured from before the meal`
+    : `${way} glucose after meals`;
 }
 
 export interface FeatureImportanceOutcome {

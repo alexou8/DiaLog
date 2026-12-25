@@ -15,8 +15,17 @@ import { MEAL_EPISODE_RULES } from '@/lib/analytics/meal-episodes';
 import { dayKeyInZone, zonedDateToUtc } from '@/lib/domain/time';
 import type { HabitId } from './habits';
 
-/** Stored with every experiment. Bump it when any rule below changes. */
-export const PLAN_VERSION = 1;
+/**
+ * Stored with every experiment, and checked whenever one is read: a plan is
+ * judged by the rules it was fixed under or not at all. Bump it when a rule
+ * below, or the choice of records in `experimentRecords`, changes, and keep the
+ * old rules for the plans that still run on them.
+ *
+ * Version 1 existed only before the feature was released, so no code for it is
+ * kept: it let readings from before the draw into the result and settled the
+ * last day at 3 am by the clock.
+ */
+export const PLAN_VERSION = 2;
 
 export const ARMS = ['HABIT', 'USUAL'] as const;
 export type Arm = (typeof ARMS)[number];
@@ -113,7 +122,7 @@ export function daySettledAt(dayKey: string, timezone: string): Date {
 
 /** The fixed plan as stored, in enough detail to be read without this code. */
 export interface PlanSnapshot {
-  version: number;
+  version: typeof PLAN_VERSION;
   habitId: HabitId;
   blocks: number;
   design: string;
@@ -132,7 +141,7 @@ export function planSnapshot(habitId: HabitId, blocks: number, mealName: string)
     habitId,
     blocks,
     design: `${blocks} blocks of two consecutive days. In each block one day is the habit and one is usual, in an order drawn at random when the plan was fixed.`,
-    outcome: `The first ${mealName} logged each day: average glucose ${outcomeStartMin}-${outcomeEndMin} minutes after eating (in ${binMin}-minute bins, up to the next meal) minus the last reading in the ${baselineMaxAgeMin} minutes before eating. A day is left out when another meal or snack was logged in the ${minGapBeforeMin} minutes before, or before the first reading afterwards. Only meals and readings added after the plan was fixed count.`,
+    outcome: `The first ${mealName} logged each day: average glucose ${outcomeStartMin}-${outcomeEndMin} minutes after eating (in ${binMin}-minute bins, up to the next meal) minus the last reading in the ${baselineMaxAgeMin} minutes before eating. A day is left out when another meal or snack was logged in the ${minGapBeforeMin} minutes before, or before the first reading afterwards. Only readings added after the plan was fixed count, and only a ${mealName} added after it can be measured. An earlier meal is used only to tell whether the first ${mealName} came too soon after it.`,
     analysis:
       'By assignment. Mean of the within-block differences, habit minus usual; exact two-sided randomization test over every possible order; interval from inverting that test.',
     alpha: ALPHA,

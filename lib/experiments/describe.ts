@@ -108,11 +108,11 @@ function describeInterval(low: number, high: number, unit: GlucoseUnit): string 
   const size = (v: number) => formatDelta(v, unit);
   // An end that rounds to zero reads oddly as "between 0.0 and 2.0 smaller".
   const nil = (v: number) => Number.parseFloat(size(v)) === 0;
-  if (nil(high) && low < 0) return `anywhere from almost no difference to ${size(low)} smaller`;
-  if (nil(low) && high > 0) return `anywhere from almost no difference to ${size(high)} larger`;
-  if (high <= 0) return `between ${size(high)} and ${size(low)} smaller`;
-  if (low >= 0) return `between ${size(low)} and ${size(high)} larger`;
-  return `anywhere from ${size(low)} smaller to ${size(high)} larger`;
+  if (nil(high) && low < 0) return `anywhere from almost no difference to ${size(low)} lower`;
+  if (nil(low) && high > 0) return `anywhere from almost no difference to ${size(high)} higher`;
+  if (high <= 0) return `between ${size(high)} and ${size(low)} lower`;
+  if (low >= 0) return `between ${size(low)} and ${size(high)} higher`;
+  return `anywhere from ${size(low)} lower to ${size(high)} higher`;
 }
 
 export function describeResult(
@@ -131,12 +131,25 @@ export function describeResult(
   // higher that is said, with its size, rather than folded into "small".
   const gap = analysis.differenceMgdl === null ? '' : formatDelta(analysis.differenceMgdl, unit);
   const higherBy = (analysis.differenceMgdl ?? 0) > 0 && Number.parseFloat(gap) > 0 ? gap : null;
+
+  // The measurement is a signed change, so "rose more" is true only when both
+  // kinds of day went up. A fall of 20 against a fall of 40 is not a rise.
+  const { habitMeanMgdl, usualMeanMgdl } = analysis;
+  const rose = (habitMeanMgdl ?? 0) > 0 && (usualMeanMgdl ?? 0) > 0;
+  const worthwhileDrop = rose
+    ? `a drop of ${worthwhile} or more`
+    : `a result ${worthwhile} or more lower`;
+  const onHabitDays = `after ${habit.mealName} on ${habit.habitDays}`;
+  const compared = (whenRising: string, otherwise: string) =>
+    rose
+      ? `your glucose rose ${whenRising} ${onHabitDays}`
+      : `your glucose ended ${otherwise} ${onHabitDays}, measured from before eating`;
   const headlines: Record<ExperimentAnalysis['reason'], string> = {
-    'smaller-rise': `Supported: your glucose rose less after ${habit.mealName} on ${habit.habitDays}.`,
-    'larger-rise': `Not supported: your glucose rose more, not less, after ${habit.mealName} on ${habit.habitDays}.`,
+    'smaller-rise': `Supported: ${compared('less', 'lower')}.`,
+    'larger-rise': `Not supported: ${compared('more, not less,', 'higher, not lower,')}.`,
     'no-worthwhile-drop': higherBy
-      ? `Not supported: your glucose rose ${higherBy} more after ${habit.mealName} on ${habit.habitDays}, and a drop of ${worthwhile} or more is unlikely.`
-      : `Not supported: a drop of ${worthwhile} or more is unlikely.`,
+      ? `Not supported: ${compared(`${higherBy} more`, `${higherBy} higher`)}, and ${worthwhileDrop} is unlikely.`
+      : `Not supported: ${worthwhileDrop} is unlikely.`,
     'interval-too-wide': 'Inconclusive: your days varied too much to tell the two apart.',
     'too-few-blocks': 'Inconclusive: too few complete pairs of days to judge.',
     'ended-early': 'Inconclusive: this experiment was ended before its last day.',
@@ -147,7 +160,7 @@ export function describeResult(
     finding = 'No pair of days was measured on both sides, so there is no difference to report.';
   } else {
     const difference = formatDelta(analysis.differenceMgdl, unit);
-    const direction = analysis.differenceMgdl <= 0 ? 'smaller' : 'larger';
+    const direction = analysis.differenceMgdl <= 0 ? 'lower' : 'higher';
     const same = Number.parseFloat(difference) === 0;
     finding =
       `Across ${pairs(completeBlocks)}, the average change from before ${habit.mealName} was ${formatChange(analysis.habitMeanMgdl!, unit)} on ${habit.habitDays} and ${formatChange(analysis.usualMeanMgdl!, unit)} on ${habit.usualDays}: ` +
@@ -157,6 +170,7 @@ export function describeResult(
         : ' With this few pairs there is no meaningful range to give.');
   }
 
+  const capitalised = habit.habitDays.charAt(0).toUpperCase() + habit.habitDays.slice(1);
   const p = analysis.pValue === null ? '' : formatP(analysis.pValue);
   const meanings: Record<ExperimentAnalysis['reason'], string> = {
     'smaller-rise':
@@ -166,12 +180,12 @@ export function describeResult(
         : ''),
     'larger-rise': `The difference went the other way from the question, and a random order of days would give a gap this large with probability ${p}.`,
     'no-worthwhile-drop':
-      `The range leaves out any drop of ${worthwhile} or more, the size this plan set out to find.` +
-      (interval && interval.low < 0 ? ' A smaller drop is still possible.' : '') +
+      `The range leaves out ${worthwhileDrop}, the size this plan set out to find.` +
+      (interval && interval.low < 0 ? ` ${capitalised} may still be a little lower.` : '') +
       (higherBy && interval
-        ? ` A larger rise is possible too: the range reaches ${formatDelta(interval.high, unit)} larger, and chance alone could give a gap this large with probability ${p}.`
+        ? ` They may be higher still: the range reaches ${formatDelta(interval.high, unit)} higher, and chance alone could give a gap this large with probability ${p}.`
         : ''),
-    'interval-too-wide': `The range still includes both no difference and a drop of ${worthwhile} or more, so these days fit either answer (p = ${p}). That is not the same as showing the habit does nothing.`,
+    'interval-too-wide': `The range still includes both no difference and ${worthwhileDrop}, so these days fit either answer (p = ${p}). That is not the same as showing the habit does nothing.`,
     'too-few-blocks': `The plan needed ${needed} complete pairs out of ${plannedBlocks} before it would answer, and ${completeBlocks} had a usable reading on both days. That minimum was fixed before the first day.`,
     'ended-early': `Stopping part-way can make a lucky run look like a result, so an experiment ended early is never marked supported or not supported. The numbers describe the ${pairs(completeBlocks)} that were measured, nothing more.`,
   };
