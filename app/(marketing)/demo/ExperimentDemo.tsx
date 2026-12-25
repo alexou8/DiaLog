@@ -8,6 +8,7 @@ import {
   DEMO_BLOCKS,
   DEMO_EFFECTS,
   DEMO_HABIT,
+  DEMO_OPENING,
   DEMO_REPEATS,
   runDemoExperiment,
   type DemoBlocks,
@@ -30,9 +31,9 @@ function effectLabel(effect: DemoEffect): string {
  * not a new draw of luck; "Run it again" is the button for luck.
  */
 export function ExperimentDemo({ tally }: { tally: DemoTally }) {
-  const [effect, setEffect] = useState<DemoEffect>(DEMO_EFFECTS[2]);
-  const [blocks, setBlocks] = useState<DemoBlocks>(8);
-  const [run, setRun] = useState(1);
+  const [effect, setEffect] = useState<DemoEffect>(DEMO_OPENING.effect);
+  const [blocks, setBlocks] = useState<DemoBlocks>(DEMO_OPENING.blocks);
+  const [run, setRun] = useState<number>(DEMO_OPENING.run);
   const { days, analysis, text } = useMemo(
     () => runDemoExperiment(effect, blocks, run),
     [effect, blocks, run],

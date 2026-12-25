@@ -2,15 +2,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ButtonLink, Card, Icon, Logo } from '@/components/ui';
 import { Suspense } from 'react';
-import { HeroVisual } from './_hero-visual';
+import { HeroResult } from './_hero-result';
 import { DeletedNotice } from './_deleted-notice';
 
 export const metadata: Metadata = {
   // Absolute: the root layout's template would otherwise append " · DiaLog"
   // and print the brand twice in the tab and in search results.
-  title: { absolute: 'DiaLog: understand your glucose data' },
+  title: { absolute: 'DiaLog: does this habit work for me?' },
   description:
-    'Bring your glucose readings, meals, activity and sleep together in one calm place, and see in plain language what your own data actually shows.',
+    'Test an everyday habit, such as a short walk after dinner, on your own glucose readings. DiaLog draws the days at random, then says what changed and how sure you can be.',
 };
 
 /** The three answers an experiment can give, as lib/experiments/analysis.ts decides them. */
@@ -21,7 +21,8 @@ const VERDICT_MEANINGS = [
   },
   {
     term: 'Not supported',
-    meaning: 'Your days rule out a drop as large as the plan set out to find.',
+    meaning:
+      'Your glucose rose more with the habit, or a drop as large as the plan set out to find is unlikely.',
   },
   {
     term: 'Inconclusive',
@@ -38,7 +39,7 @@ const WHAT_IT_DOES = [
   {
     icon: 'search' as const,
     title: 'See patterns, not just numbers',
-    body: 'DiaLog compares your readings against your own history (mornings against evenings, days you walked against days you did not) and only says something when there is enough of your data to back it up.',
+    body: 'DiaLog compares your readings against your own history (weekdays against weekends, days you walked against days you did not) and only says something when there is enough of your data to back it up. A pattern worth testing can become an experiment.',
   },
   {
     icon: 'assistant' as const,
@@ -66,18 +67,18 @@ export default function LandingPage() {
             sits beside the word "DiaLog" in a header, where the descriptor
             would be too small to read. */}
         <Logo className="mb-8" />
-        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-12">
+        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-12">
           <div>
             <p className="mb-3 inline-block rounded-full border border-brand/30 bg-brand-soft px-3 py-1 text-sm font-semibold text-brand-ink">
               For prediabetes, type 2 diabetes, and anyone tracking their glucose
             </p>
             <h1 className="max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
-              Your glucose data, finally in plain language.
+              Does this habit work for me, and how sure can I be?
             </h1>
             <p className="mt-5 max-w-2xl text-lg text-ink-muted sm:text-xl">
-              DiaLog collects your readings, meals, activity and sleep in one place, works out what
-              is actually going on, and explains it the way a person would, without jargon, alarms,
-              or twenty charts you have to interpret yourself.
+              Pick one everyday habit, such as a short walk after dinner. DiaLog draws at random
+              which of your days have it, compares your own glucose on the days with and without,
+              and tells you in plain words what changed and how much doubt is left.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink href="/demo" className="text-lg">
@@ -96,57 +97,33 @@ export default function LandingPage() {
             </p>
           </div>
           <div>
-            <HeroVisual />
+            <HeroResult />
             <p className="dl-meta mt-3 text-ink-muted">
-              An example of what an insight looks like.{' '}
-              <Link href="/demo" className="underline underline-offset-4">
-                In the demo
+              <Link href="/demo#experiment" className="underline underline-offset-4">
+                Open this experiment in the demo
               </Link>{' '}
-              the grades are computed while you watch.
+              and change what the walk really does.
             </p>
           </div>
         </div>
       </section>
 
-      <section aria-labelledby="what" className="border-y border-line bg-surface">
-        <div className="mx-auto max-w-5xl px-5 py-14">
-          <h2 id="what" className="text-2xl font-bold sm:text-3xl">
-            What DiaLog actually does
-          </h2>
-          <ul className="mt-8 grid gap-5 sm:grid-cols-2">
-            {WHAT_IT_DOES.map((item) => (
-              <Card as="li" key={item.title} className="bg-canvas">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-line bg-surface text-brand-ink">
-                  <Icon name={item.icon} size="1.25rem" />
-                </span>
-                <h3 className="mt-4 text-lg font-semibold tracking-tight">{item.title}</h3>
-                <p className="dl-measure mt-2 text-ink-muted">{item.body}</p>
-              </Card>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section aria-labelledby="experiments" className="mx-auto max-w-5xl px-5 pt-14">
-        <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <section aria-labelledby="experiments" className="border-y border-line bg-surface">
+        <div className="mx-auto grid max-w-5xl items-start gap-8 px-5 py-14 md:grid-cols-2 md:gap-12">
           <div>
             <h2 id="experiments" className="text-2xl font-bold sm:text-3xl">
-              Does this habit work for me?
+              A fair test, on your own days
             </h2>
             <p className="mt-4 text-ink-muted">
               Noticing that two things go together is not the same as knowing one of them matters.
-              So DiaLog can run a small experiment on your own days. You pick an everyday habit,
-              such as a short walk after dinner. A random draw decides which days have it.
+              Perhaps you walk on the evenings you eat lighter. So a random draw decides which days
+              have the habit, and the plan is fixed before the first one.
             </p>
             <p className="mt-3 text-ink-muted">
-              At the end you get one answer, with the range of doubt around it. There is no score
-              along the way, because a result you can watch is a result you can talk yourself into.
+              There is no score along the way, because a result you can watch is a result you can
+              talk yourself into. At the end you get one of three answers, with the range of doubt
+              around it.
             </p>
-            <div className="mt-6">
-              <ButtonLink href="/demo#experiment" variant="secondary">
-                Run one on invented data
-              </ButtonLink>
-            </div>
           </div>
           <dl className="divide-y divide-line border-y border-line">
             {VERDICT_MEANINGS.map(({ term, meaning }) => (
@@ -156,6 +133,25 @@ export default function LandingPage() {
               </div>
             ))}
           </dl>
+        </div>
+      </section>
+
+      <section aria-labelledby="what">
+        <div className="mx-auto max-w-5xl px-5 pt-14">
+          <h2 id="what" className="text-2xl font-bold sm:text-3xl">
+            Everything it needs, in one place
+          </h2>
+          <ul className="mt-8 grid gap-5 sm:grid-cols-2">
+            {WHAT_IT_DOES.map((item) => (
+              <Card as="li" key={item.title}>
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-line bg-canvas text-brand-ink">
+                  <Icon name={item.icon} size="1.25rem" />
+                </span>
+                <h3 className="mt-4 text-lg font-semibold tracking-tight">{item.title}</h3>
+                <p className="dl-measure mt-2 text-ink-muted">{item.body}</p>
+              </Card>
+            ))}
+          </ul>
         </div>
       </section>
 

@@ -41,6 +41,12 @@ export const DEMO_EFFECTS = [0, 18, 36] as const;
 export type DemoEffect = (typeof DEMO_EFFECTS)[number];
 export const DEMO_BLOCKS = [4, 8, 12] as const satisfies readonly BlockCount[];
 export type DemoBlocks = (typeof DEMO_BLOCKS)[number];
+/** What the demo opens on, and the example on the landing page: the first run at the largest effect. */
+export const DEMO_OPENING = {
+  effect: 36,
+  blocks: 8,
+  run: 1,
+} as const satisfies { effect: DemoEffect; blocks: DemoBlocks; run: number };
 /** Repeats behind the tally. "Run it again" steps through the same ones. */
 export const DEMO_REPEATS = 200;
 

@@ -5,10 +5,18 @@ import { assertNoSeriousViolations } from './axe';
 test.describe('public demo', () => {
   test('is the first call to action on the landing page', async ({ page }) => {
     await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Does this habit work for me, and how sure can I be?',
+    );
+    // The example result says it is invented, and it is the one the demo opens on.
+    await expect(page.getByText('Example result, from invented data')).toBeVisible();
+    const verdict = 'Supported: your glucose rose less after dinner on walk days.';
+    await expect(page.getByText(verdict)).toBeVisible();
     await page.getByRole('link', { name: 'Try the live demo, no account' }).click();
     await expect(page).toHaveURL('/demo');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByText('The data is synthetic.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: verdict })).toBeVisible();
   });
 
   test('an experiment comes out supported or inconclusive, and says why', async ({ page }) => {
