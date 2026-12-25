@@ -30,7 +30,9 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           </Link>
           <nav aria-label="Main">
             <ul className="flex items-center gap-1 sm:gap-2">
-              <li>
+              {/* On a phone this link pushed the header onto a second row. The
+                  landing page's main button and the footer both lead there. */}
+              <li className="hidden sm:block">
                 <ButtonLink
                   href="/demo"
                   variant="ghost"

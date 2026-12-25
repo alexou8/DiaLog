@@ -56,7 +56,7 @@ const WHAT_IT_DOES = [
 export default function LandingPage() {
   return (
     <>
-      <section className="mx-auto max-w-5xl px-5 py-7 sm:py-16">
+      <section className="mx-auto max-w-5xl px-5 py-6 sm:py-16">
         {/* Suspense because the notice reads the query string on the client;
             that keeps this page static instead of rendering it per request
             just to look for `?deleted=1`. */}
