@@ -77,6 +77,9 @@ export interface MealEpisode {
   /** First and last reading behind `levelMgdl`. */
   firstOutcomeAt: Date | null;
   lastOutcomeAt: Date | null;
+  /** The reading behind `baselineMgdl`, and each reading's share of `levelMgdl`. */
+  baselineReadingId: string | null;
+  outcomeReadings: readonly { id: string; weight: number }[];
 }
 
 export interface EpisodeCoverage {
@@ -90,6 +93,7 @@ interface GlucoseTimeIndex {
   /** Epoch ms, ascending. */
   times: Float64Array;
   values: Float64Array;
+  ids: string[];
 }
 
 /**
@@ -118,6 +122,7 @@ export function glucoseIndex(glucose: readonly GlucosePoint[]): GlucoseTimeIndex
   const index: GlucoseTimeIndex = {
     times: new Float64Array(ordered.length),
     values: new Float64Array(ordered.length),
+    ids: ordered.map((g) => g.id),
   };
   ordered.forEach((g, i) => {
     index.times[i] = g.takenAt.getTime();
@@ -177,7 +182,7 @@ export function buildMealEpisodes(
   glucose: readonly GlucosePoint[],
 ): MealEpisode[] {
   const rules = MEAL_EPISODE_RULES;
-  const { times, values } = glucoseIndex(glucose);
+  const { times, values, ids } = glucoseIndex(glucose);
   const sittings = toSittings(meals);
 
   return sittings.map((sitting, i) => {
@@ -187,10 +192,12 @@ export function buildMealEpisodes(
 
     // Baseline: the latest usable reading up to and including the first bite.
     let baselineMgdl: number | null = null;
+    let baselineReadingId: string | null = null;
     const oldest = start - rules.baselineMaxAgeMin * MINUTE_MS;
     for (let j = lowerBound(times, start + 1) - 1; j >= 0 && times[j]! >= oldest; j--) {
       if (Number.isFinite(values[j]!)) {
         baselineMgdl = values[j]!;
+        baselineReadingId = ids[j]!;
         break;
       }
     }
@@ -200,6 +207,7 @@ export function buildMealEpisodes(
     const bins = Math.round((rules.outcomeEndMin - rules.outcomeStartMin) / rules.binMin);
     const sums = new Array<number>(bins).fill(0);
     const counts = new Array<number>(bins).fill(0);
+    const inWindow: { id: string; bin: number }[] = [];
     let firstOutcome: number | null = null;
     let lastOutcome: number | null = null;
     let readingAfterNextMeal = false;
@@ -214,6 +222,7 @@ export function buildMealEpisodes(
       const bin = Math.min(bins - 1, Math.floor((at - windowStart) / (rules.binMin * MINUTE_MS)));
       sums[bin]! += values[j]!;
       counts[bin]! += 1;
+      inWindow.push({ id: ids[j]!, bin });
       firstOutcome ??= at;
       lastOutcome = at;
     }
@@ -246,6 +255,8 @@ export function buildMealEpisodes(
       exclusion,
       firstOutcomeAt: firstOutcome === null ? null : new Date(firstOutcome),
       lastOutcomeAt: lastOutcome === null ? null : new Date(lastOutcome),
+      baselineReadingId,
+      outcomeReadings: inWindow.map(({ id, bin }) => ({ id, weight: 1 / (filled * counts[bin]!) })),
     };
   });
 }

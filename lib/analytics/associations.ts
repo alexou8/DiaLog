@@ -25,11 +25,11 @@ import {
   capEvidence,
   gradeComparisonEvidence,
   gradeEvidence,
-  MIN_SHARED_GROUP,
   type EvidenceLevel,
   type Finding,
 } from '@/lib/domain/evidence';
-import type { AnalyticsInput, GlucosePoint } from './types';
+import type { AnalyticsInput, GlucosePoint, SleepPoint } from './types';
+import { averageOf, differenceOf, stated, type Measured, type StatedFigure } from './figures';
 import { formatChange, formatDelta, formatLevel } from './format';
 import {
   activityTiming,
@@ -60,23 +60,36 @@ function periodBounds(input: AnalyticsInput): { periodStart: string; periodEnd: 
   return { periodStart: isoDay(input.periodStart), periodEnd: isoDay(input.periodEnd) };
 }
 
+/** A finding, with the source of every glucose number its statement quotes. */
+export interface SourcedFinding extends Finding {
+  figures: StatedFigure[];
+}
+
+const single = (id: string, value: number): Measured => ({ value, weights: new Map([[id, 1]]) });
+const valuesOf = (items: readonly Measured[]) => items.map((item) => item.value);
+
 /** Mean of readings with startMs <= takenAt <= endMs, or null when there are none. */
 function windowMean(
   glucose: readonly GlucosePoint[],
   startMs: number,
   endMs: number,
-): number | null {
-  const { times, values } = glucoseIndex(glucose);
-  let total = 0;
-  let count = 0;
+): Measured | null {
+  const { times, values, ids } = glucoseIndex(glucose);
+  const inWindow: Measured[] = [];
   for (let i = lowerBound(times, startMs); i < times.length && times[i]! <= endMs; i++) {
-    const v = values[i]!;
-    if (!Number.isFinite(v)) continue;
-    total += v;
-    count++;
+    if (Number.isFinite(values[i]!)) inWindow.push(single(ids[i]!, values[i]!));
   }
-  return count === 0 ? null : total / count;
+  return averageOf(inWindow);
 }
+
+const levelOf = (episode: MealEpisode): Measured => ({
+  value: episode.levelMgdl!,
+  weights: new Map(episode.outcomeReadings.map(({ id, weight }) => [id, weight])),
+});
+
+/** Only for an episode with a measured change. */
+const changeOf = (episode: MealEpisode): Measured =>
+  differenceOf(levelOf(episode), single(episode.baselineReadingId!, episode.baselineMgdl!));
 
 /**
  * Test, effect size and evidence grade for one two-group comparison. The
@@ -168,7 +181,7 @@ const changesOf = (episodes: readonly MealEpisode[]) =>
  * Post-meal glucose response grouped by how many carbs the meal contained.
  * One sample per meal, not one per reading.
  */
-export function postMealResponseByCarbBucket(input: AnalyticsInput): Finding | null {
+export function postMealResponseByCarbBucket(input: AnalyticsInput): SourcedFinding | null {
   const withCarbs = buildMealEpisodes(input.meals, input.glucose).filter((e) => e.carbsG !== null);
   const buckets: Record<CarbBucket, MealEpisode[]> = { low: [], medium: [], high: [] };
   for (const episode of withCarbs) {
@@ -194,36 +207,53 @@ export function postMealResponseByCarbBucket(input: AnalyticsInput): Finding | n
   const evidenceLevel: EvidenceLevel = useMatched ? matched.evidenceLevel : 'EARLY';
   const { test, d } = compareGroups(levelsOf(buckets.high), levelsOf(buckets.low), 'association');
 
-  const parts: string[] = [];
-  if (lowAvg !== null)
-    parts.push(
-      `lower-carb meals (<30g, n=${buckets.low.length}) averaged ${formatLevel(lowAvg, input.displayUnit)} 1-3h after eating`,
-    );
-  if (medAvg !== null)
-    parts.push(
-      `medium-carb meals (30-60g, n=${buckets.medium.length}) averaged ${formatLevel(medAvg, input.displayUnit)}`,
-    );
-  if (highAvg !== null)
-    parts.push(
-      `higher-carb meals (60g+, n=${buckets.high.length}) averaged ${formatLevel(highAvg, input.displayUnit)}`,
-    );
+  const unit = input.displayUnit;
+  const figures: StatedFigure[] = [];
+  /** Formats a number for the statement and keeps its source, in one step so neither can be forgotten. */
+  const quote = (label: string, episodes: readonly MealEpisode[], of: 'level' | 'change') => {
+    const measured = averageOf(episodes.map(of === 'level' ? levelOf : changeOf))!;
+    const text = (of === 'level' ? formatLevel : formatChange)(measured.value, unit);
+    figures.push(stated(label, text, measured, episodes.length));
+    return text;
+  };
 
   const lowChange = mean(changesOf(buckets.low));
   const highChange = mean(changesOf(buckets.high));
-  const matchedDifference = mean(pairs.map((p) => p.difference));
-  const statement =
-    useMatched && matchedDifference !== null
-      ? `Across ${pairs.length} pairs of comparable meals (same meal type, similar glucose before eating), your glucose changed by ${formatChange(mean(pairs.map((p) => p.a.changeMgdl!))!, input.displayUnit)} after higher-carb meals (60g+) and ${formatChange(mean(pairs.map((p) => p.b.changeMgdl!))!, input.displayUnit)} after lower-carb meals (<30g), measured from just before eating.`
-      : `In your logs, ${parts.join('; ')}.`;
+  let statement: string;
+  if (useMatched) {
+    const higher = quote(
+      'change after higher-carb meals',
+      pairs.map((p) => p.a),
+      'change',
+    );
+    const lower = quote(
+      'change after lower-carb meals',
+      pairs.map((p) => p.b),
+      'change',
+    );
+    statement = `Across ${pairs.length} pairs of comparable meals (same meal type, similar glucose before eating), your glucose changed by ${higher} after higher-carb meals (60g+) and ${lower} after lower-carb meals (<30g), measured from just before eating.`;
+  } else {
+    const parts = (
+      [
+        ['low', 'lower-carb meals (<30g', ' 1-3h after eating'],
+        ['medium', 'medium-carb meals (30-60g', ''],
+        ['high', 'higher-carb meals (60g+', ''],
+      ] as const
+    ).flatMap(([bucket, name, when]) => {
+      const meals = buckets[bucket];
+      if (meals.length === 0) return [];
+      const level = quote(`level after ${bucket}-carb meals`, meals, 'level');
+      return [`${name}, n=${meals.length}) averaged ${level}${when}`];
+    });
+    statement = `In your logs, ${parts.join('; ')}.`;
+  }
 
   return {
     id: `post-meal-carb-bucket:${periodBounds(input).periodStart}:${periodBounds(input).periodEnd}`,
     kind: 'post-meal-carb-bucket',
     statement,
     sampleSize: useMatched ? pairs.length * 2 : totalN,
-    smallestGroup: useMatched
-      ? pairs.length
-      : Math.min(...Object.values(buckets).flatMap((b) => (b.length > 0 ? [b.length] : []))),
+    figures,
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
@@ -235,8 +265,7 @@ export function postMealResponseByCarbBucket(input: AnalyticsInput): Finding | n
       highChangeMgdl: highChange,
       ...coverageMetrics(withCarbs),
       lowAvgMgdl: lowAvg,
-      // Not part of a matched comparison, so nothing else holds this group to a size.
-      mediumAvgMgdl: useMatched && buckets.medium.length < MIN_SHARED_GROUP ? null : medAvg,
+      mediumAvgMgdl: medAvg,
       highAvgMgdl: highAvg,
       lowN: buckets.low.length,
       mediumN: buckets.medium.length,
@@ -267,7 +296,7 @@ function dayKey(d: Date, tz: string): string {
  * When it started part-way through the readings, the dinner is left out of
  * both groups.
  */
-export function postDinnerActivityComparison(input: AnalyticsInput): Finding | null {
+export function postDinnerActivityComparison(input: AnalyticsInput): SourcedFinding | null {
   const dinners = new Map<string, MealEpisode>(); // dayKey -> last dinner that day
   for (const episode of buildMealEpisodes(input.meals, input.glucose)) {
     if (episode.mealType !== 'DINNER') continue;
@@ -301,17 +330,35 @@ export function postDinnerActivityComparison(input: AnalyticsInput): Finding | n
   const avgWithout = mean(levelsOf(withoutActivity));
   const n = `n=${withActivity.length} active days vs n=${withoutActivity.length} other days`;
 
+  const unit = input.displayUnit;
+  const figures: StatedFigure[] = [];
   let statement: string;
   if (useMatched) {
-    const changeWith = mean(pairs.map((p) => p.a.changeMgdl!))!;
-    const changeWithout = mean(pairs.map((p) => p.b.changeMgdl!))!;
-    statement = `Across ${pairs.length} pairs of comparable dinners (the same carb range and similar glucose before eating), your glucose changed by ${formatChange(changeWith, input.displayUnit)} on days you logged activity soon after dinner and ${formatChange(changeWithout, input.displayUnit)} on days you did not, measured from just before eating.`;
+    const quote = (label: string, episodes: readonly MealEpisode[]) => {
+      const change = averageOf(episodes.map(changeOf))!;
+      const text = formatChange(change.value, unit);
+      figures.push(stated(label, text, change, episodes.length));
+      return text;
+    };
+    const changeWith = quote(
+      'change on active days',
+      pairs.map((p) => p.a),
+    );
+    const changeWithout = quote(
+      'change on other days',
+      pairs.map((p) => p.b),
+    );
+    statement = `Across ${pairs.length} pairs of comparable dinners (the same carb range and similar glucose before eating), your glucose changed by ${changeWith} on days you logged activity soon after dinner and ${changeWithout} on days you did not, measured from just before eating.`;
   } else {
-    const diffText =
-      avgWith !== null && avgWithout !== null
-        ? `${formatDelta(avgWithout - avgWith, input.displayUnit)} ${avgWithout > avgWith ? 'lower' : 'higher'} on days you logged activity after dinner`
-        : 'different';
-    statement = `Your average post-dinner reading was ${diffText} (${n}).`;
+    // Both groups have dinners here: a comparison with an empty one is INSUFFICIENT.
+    const gap = differenceOf(
+      averageOf(withoutActivity.map(levelOf))!,
+      averageOf(withActivity.map(levelOf))!,
+    );
+    const text = formatDelta(gap.value, unit);
+    const smaller = Math.min(withActivity.length, withoutActivity.length);
+    figures.push(stated('difference between active and other days', text, gap, smaller));
+    statement = `Your average post-dinner reading was ${text} ${gap.value > 0 ? 'lower' : 'higher'} on days you logged activity after dinner (${n}).`;
   }
 
   return {
@@ -319,9 +366,7 @@ export function postDinnerActivityComparison(input: AnalyticsInput): Finding | n
     kind: 'post-dinner-activity',
     statement,
     sampleSize: useMatched ? pairs.length * 2 : withActivity.length + withoutActivity.length,
-    smallestGroup: useMatched
-      ? pairs.length
-      : Math.min(withActivity.length, withoutActivity.length),
+    figures,
     evidenceLevel: useMatched ? matched.evidenceLevel : atMostEarly(levels.evidenceLevel),
     source: 'STATISTICAL',
     metrics: {
@@ -350,11 +395,20 @@ export function postDinnerActivityComparison(input: AnalyticsInput): Finding | n
 }
 
 /** Readings after nights of short (<6h) vs adequate (>=7h) sleep, using the morning glucose average that follows. */
-export function sleepDurationComparison(input: AnalyticsInput): Finding | null {
-  const shortDayAverages: number[] = [];
-  const adequateDayAverages: number[] = [];
+export function sleepDurationComparison(input: AnalyticsInput): SourcedFinding | null {
+  const shortDayAverages: Measured[] = [];
+  const adequateDayAverages: Measured[] = [];
 
+  // One value per morning. A nap, or a night an older import stored as several
+  // stages, ends near the same readings as the night itself, and counting each
+  // would make one reading look like several independent mornings.
+  const longest = new Map<string, SleepPoint>();
   for (const s of input.sleep) {
+    const key = dayKey(s.endedAt, input.timezone);
+    if (s.durationMin > (longest.get(key)?.durationMin ?? 0)) longest.set(key, s);
+  }
+
+  for (const s of longest.values()) {
     const hours = s.durationMin / 60;
     if (hours >= 6 && hours < 7) continue; // ambiguous middle band, excluded for a cleaner comparison
     const morningStart = s.endedAt.getTime();
@@ -366,25 +420,30 @@ export function sleepDurationComparison(input: AnalyticsInput): Finding | null {
 
   const totalN = shortDayAverages.length + adequateDayAverages.length;
   const { test, d, evidenceLevel } = compareGroups(
-    shortDayAverages,
-    adequateDayAverages,
+    valuesOf(shortDayAverages),
+    valuesOf(adequateDayAverages),
     'comparison',
   );
   if (evidenceLevel === 'INSUFFICIENT') return null;
-  const avgShort = mean(shortDayAverages);
-  const avgAdequate = mean(adequateDayAverages);
+  const avgShort = averageOf(shortDayAverages)!;
+  const avgAdequate = averageOf(adequateDayAverages)!;
+  const textA = formatLevel(avgShort.value, input.displayUnit);
+  const textB = formatLevel(avgAdequate.value, input.displayUnit);
 
   return {
     id: `sleep-duration:${periodBounds(input).periodStart}:${periodBounds(input).periodEnd}`,
     kind: 'sleep-duration',
-    statement: `Your average glucose in the morning after under 6 hours of sleep was ${avgShort !== null ? formatLevel(avgShort, input.displayUnit) : 'an unknown amount'} (n=${shortDayAverages.length}), vs ${avgAdequate !== null ? formatLevel(avgAdequate, input.displayUnit) : 'an unknown amount'} after 7+ hours (n=${adequateDayAverages.length}).`,
+    statement: `Your average glucose in the morning after under 6 hours of sleep was ${textA} (n=${shortDayAverages.length}), vs ${textB} after 7+ hours (n=${adequateDayAverages.length}).`,
     sampleSize: totalN,
-    smallestGroup: Math.min(shortDayAverages.length, adequateDayAverages.length),
+    figures: [
+      stated('mornings after under 6 hours of sleep', textA, avgShort, shortDayAverages.length),
+      stated('mornings after 7 or more hours', textB, avgAdequate, adequateDayAverages.length),
+    ],
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
-      avgAfterShortSleepMgdl: avgShort,
-      avgAfterAdequateSleepMgdl: avgAdequate,
+      avgAfterShortSleepMgdl: avgShort.value,
+      avgAfterAdequateSleepMgdl: avgAdequate.value,
       nShort: shortDayAverages.length,
       nAdequate: adequateDayAverages.length,
       ...testMetrics(test, d),
@@ -400,31 +459,40 @@ export function sleepDurationComparison(input: AnalyticsInput): Finding | null {
 }
 
 /** Fasting-context readings on weekdays vs weekends (local time). */
-export function fastingWeekdayVsWeekend(input: AnalyticsInput): Finding | null {
-  const weekday: number[] = [];
-  const weekend: number[] = [];
+export function fastingWeekdayVsWeekend(input: AnalyticsInput): SourcedFinding | null {
+  const weekday: Measured[] = [];
+  const weekend: Measured[] = [];
   for (const g of input.glucose) {
     if (g.context !== 'FASTING') continue;
     const wd = weekdayInZone(g.takenAt, input.timezone);
-    (wd === 0 || wd === 6 ? weekend : weekday).push(g.valueMgdl);
+    (wd === 0 || wd === 6 ? weekend : weekday).push(single(g.id, g.valueMgdl));
   }
   const totalN = weekday.length + weekend.length;
-  const { test, d, evidenceLevel } = compareGroups(weekend, weekday, 'comparison');
+  const { test, d, evidenceLevel } = compareGroups(
+    valuesOf(weekend),
+    valuesOf(weekday),
+    'comparison',
+  );
   if (evidenceLevel === 'INSUFFICIENT') return null;
-  const avgWeekday = mean(weekday);
-  const avgWeekend = mean(weekend);
+  const avgWeekday = averageOf(weekday)!;
+  const avgWeekend = averageOf(weekend)!;
+  const textA = formatLevel(avgWeekday.value, input.displayUnit);
+  const textB = formatLevel(avgWeekend.value, input.displayUnit);
 
   return {
     id: `fasting-weekday-weekend:${periodBounds(input).periodStart}:${periodBounds(input).periodEnd}`,
     kind: 'fasting-weekday-weekend',
-    statement: `Your average fasting reading was ${avgWeekday !== null ? formatLevel(avgWeekday, input.displayUnit) : 'an unknown amount'} on weekdays (n=${weekday.length}) vs ${avgWeekend !== null ? formatLevel(avgWeekend, input.displayUnit) : 'an unknown amount'} on weekends (n=${weekend.length}).`,
+    statement: `Your average fasting reading was ${textA} on weekdays (n=${weekday.length}) vs ${textB} on weekends (n=${weekend.length}).`,
     sampleSize: totalN,
-    smallestGroup: Math.min(weekday.length, weekend.length),
+    figures: [
+      stated('fasting on weekdays', textA, avgWeekday, weekday.length),
+      stated('fasting on weekends', textB, avgWeekend, weekend.length),
+    ],
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
-      avgWeekdayMgdl: avgWeekday,
-      avgWeekendMgdl: avgWeekend,
+      avgWeekdayMgdl: avgWeekday.value,
+      avgWeekendMgdl: avgWeekend.value,
       nWeekday: weekday.length,
       nWeekend: weekend.length,
       ...testMetrics(test, d),
@@ -439,7 +507,7 @@ export function fastingWeekdayVsWeekend(input: AnalyticsInput): Finding | null {
 }
 
 /** Days classified as high-stress vs low-stress (from logged mood entries) compared on average glucose that day. */
-export function stressComparison(input: AnalyticsInput): Finding | null {
+export function stressComparison(input: AnalyticsInput): SourcedFinding | null {
   const stressByDay = new Map<string, number[]>();
   for (const m of input.moods) {
     if (m.stress === null) continue;
@@ -449,21 +517,21 @@ export function stressComparison(input: AnalyticsInput): Finding | null {
     stressByDay.set(key, arr);
   }
 
-  const glucoseByDay = new Map<string, number[]>();
+  const glucoseByDay = new Map<string, Measured[]>();
   for (const g of input.glucose) {
     const key = dayKey(g.takenAt, input.timezone);
     const arr = glucoseByDay.get(key) ?? [];
-    arr.push(g.valueMgdl);
+    arr.push(single(g.id, g.valueMgdl));
     glucoseByDay.set(key, arr);
   }
 
-  const highStressDayAverages: number[] = [];
-  const lowStressDayAverages: number[] = [];
+  const highStressDayAverages: Measured[] = [];
+  const lowStressDayAverages: Measured[] = [];
   for (const [key, stressValues] of stressByDay) {
     const avgStress = mean(stressValues);
     if (avgStress === null) continue;
     const glucoseValues = glucoseByDay.get(key);
-    const avgGlucose = glucoseValues ? mean(glucoseValues) : null;
+    const avgGlucose = glucoseValues ? averageOf(glucoseValues) : null;
     if (avgGlucose === null) continue;
     if (avgStress >= 4) highStressDayAverages.push(avgGlucose);
     else if (avgStress <= 2) lowStressDayAverages.push(avgGlucose);
@@ -471,25 +539,30 @@ export function stressComparison(input: AnalyticsInput): Finding | null {
 
   const totalN = highStressDayAverages.length + lowStressDayAverages.length;
   const { test, d, evidenceLevel } = compareGroups(
-    highStressDayAverages,
-    lowStressDayAverages,
+    valuesOf(highStressDayAverages),
+    valuesOf(lowStressDayAverages),
     'comparison',
   );
   if (evidenceLevel === 'INSUFFICIENT') return null;
-  const avgHigh = mean(highStressDayAverages);
-  const avgLow = mean(lowStressDayAverages);
+  const avgHigh = averageOf(highStressDayAverages)!;
+  const avgLow = averageOf(lowStressDayAverages)!;
+  const textA = formatLevel(avgHigh.value, input.displayUnit);
+  const textB = formatLevel(avgLow.value, input.displayUnit);
 
   return {
     id: `stress:${periodBounds(input).periodStart}:${periodBounds(input).periodEnd}`,
     kind: 'stress',
-    statement: `Your average glucose was ${avgHigh !== null ? formatLevel(avgHigh, input.displayUnit) : 'an unknown amount'} on days you logged higher stress (n=${highStressDayAverages.length}), vs ${avgLow !== null ? formatLevel(avgLow, input.displayUnit) : 'an unknown amount'} on lower-stress days (n=${lowStressDayAverages.length}).`,
+    statement: `Your average glucose was ${textA} on days you logged higher stress (n=${highStressDayAverages.length}), vs ${textB} on lower-stress days (n=${lowStressDayAverages.length}).`,
     sampleSize: totalN,
-    smallestGroup: Math.min(highStressDayAverages.length, lowStressDayAverages.length),
+    figures: [
+      stated('higher-stress days', textA, avgHigh, highStressDayAverages.length),
+      stated('lower-stress days', textB, avgLow, lowStressDayAverages.length),
+    ],
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
-      avgHighStressMgdl: avgHigh,
-      avgLowStressMgdl: avgLow,
+      avgHighStressMgdl: avgHigh.value,
+      avgLowStressMgdl: avgLow.value,
       nHighStress: highStressDayAverages.length,
       nLowStress: lowStressDayAverages.length,
       ...testMetrics(test, d),
@@ -505,7 +578,7 @@ export function stressComparison(input: AnalyticsInput): Finding | null {
 }
 
 /** Runs every association analysis and returns only the non-null Findings. */
-export function runAssociations(input: AnalyticsInput): Finding[] {
+export function runAssociations(input: AnalyticsInput): SourcedFinding[] {
   const findings = [
     postMealResponseByCarbBucket(input),
     postDinnerActivityComparison(input),
@@ -513,5 +586,5 @@ export function runAssociations(input: AnalyticsInput): Finding[] {
     fastingWeekdayVsWeekend(input),
     stressComparison(input),
   ];
-  return findings.filter((f): f is Finding => f !== null);
+  return findings.filter((f): f is SourcedFinding => f !== null);
 }

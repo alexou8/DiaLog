@@ -25,6 +25,7 @@ import {
   buildNoteStructureSystemPrompt,
   buildWeeklyNarrativeSystemPrompt,
   type DetailLevel,
+  type PromptEvidence,
 } from './prompts';
 import {
   AssistantAnswerJsonSchema,
@@ -47,7 +48,7 @@ import {
   safeFallbackAnswer,
 } from './guardrails';
 import { detectEmergency, emergencyAnswer } from './emergency';
-import { withholdSmallGroups } from './minimum-group';
+import { toExternalBundle } from './external-bundle';
 import { redactForProvider } from './redact';
 import { LocalProvider } from './providers/local';
 
@@ -148,14 +149,22 @@ interface TaskOutcome<T> {
  */
 async function runTask<T>(options: {
   provider: AIProvider;
-  req: CompletionRequest;
+  /**
+   * The request for one provider, with the check for its answer. Built for each
+   * provider in turn: an external one may be sent less than the local engine
+   * that stands in for it, and an answer is held to what its writer was sent.
+   */
+  prepare: (provider: AIProvider) => {
+    req: CompletionRequest;
+    accept: (json: unknown) => T | null;
+  };
   externalConsent: boolean;
-  accept: (json: unknown) => T | null;
   lastResort: () => T;
 }): Promise<TaskOutcome<T>> {
-  const { provider, req, externalConsent, accept, lastResort } = options;
+  const { provider, prepare, externalConsent, lastResort } = options;
 
   const attempt = async (p: AIProvider): Promise<{ value: T; providerId: string } | null> => {
+    const { req, accept } = prepare(p);
     try {
       const result = await callProvider(p, req, externalConsent);
       const value = accept(result.json);
@@ -177,22 +186,20 @@ async function runTask<T>(options: {
   return { value: lastResort(), providerId: local.id, usedFallback: true };
 }
 
-/** Consent gate, redaction and minimum group size, for a bundle-carrying task. */
-function gateBundleTask(
+/**
+ * The evidence one provider may be given. The local engine runs inside the
+ * deployment and gets the whole bundle; anything external gets the allowlisted
+ * part of it.
+ */
+function evidenceFor(
   provider: AIProvider,
   bundle: EvidenceBundle,
   externalConsent: boolean,
-): { provider: AIProvider; bundle: EvidenceBundle } {
-  const gated = enforceExternalConsent(provider, externalConsent);
-  // Belt and braces: after the gate this is a no-op (an external provider
-  // here implies consent), but it keeps `redact.ts` on the path, so loosening
-  // the gate later cannot on its own put free-text bundle fields in front of
-  // an external provider.
-  const { bundle: redacted } = redactForProvider(bundle, gated.isExternal, externalConsent);
-  return {
-    provider: gated,
-    bundle: gated.isExternal ? withholdSmallGroups(redacted) : redacted,
-  };
+): PromptEvidence {
+  if (!provider.isExternal) return bundle;
+  // Belt and braces: an external provider here implies consent, so this is a
+  // no-op, but it keeps `redact.ts` on the path if the gate is ever loosened.
+  return toExternalBundle(redactForProvider(bundle, true, externalConsent).bundle);
 }
 
 // ---------------------------------------------------------------------------
@@ -226,23 +233,25 @@ export async function answerQuestion(params: AnswerQuestionParams): Promise<Answ
   }
 
   assertNoRawRecords(params.bundle);
-  const { provider, bundle } = gateBundleTask(params.provider, params.bundle, externalConsent);
-
-  const req: CompletionRequest = {
-    system: buildAnswerQuestionSystemPrompt(bundle, detailLevel),
-    messages: [{ role: 'user', content: question }],
-    responseSchema: AssistantAnswerJsonSchema,
-    maxTokens: DEFAULT_MAX_TOKENS,
-    temperature: 0.2,
-  };
 
   const outcome = await runTask({
-    provider,
-    req,
+    provider: enforceExternalConsent(params.provider, externalConsent),
     externalConsent,
-    accept: (json) => {
-      const guardrailed = applyAssistantAnswerGuardrails(json, params.bundle);
-      return guardrailed.rejected ? null : guardrailed.answer;
+    prepare: (provider) => {
+      const evidence = evidenceFor(provider, params.bundle, externalConsent);
+      return {
+        req: {
+          system: buildAnswerQuestionSystemPrompt(evidence, detailLevel),
+          messages: [{ role: 'user', content: question }],
+          responseSchema: AssistantAnswerJsonSchema,
+          maxTokens: DEFAULT_MAX_TOKENS,
+          temperature: 0.2,
+        },
+        accept: (json) => {
+          const guardrailed = applyAssistantAnswerGuardrails(json, evidence);
+          return guardrailed.rejected ? null : guardrailed.answer;
+        },
+      };
     },
     lastResort: safeFallbackAnswer,
   });
@@ -306,14 +315,16 @@ export async function parseMealText(params: ParseMealTextParams): Promise<ParseM
 
   const outcome = await runTask<MealParse>({
     provider,
-    req,
     externalConsent,
-    accept: (json) => {
-      const validated = MealParseSchema.safeParse(json);
-      if (!validated.success) return null;
-      const safety = checkTextsSafety(collectStrings(validated.data), { echoSource: text });
-      return safety.safe ? validated.data : null;
-    },
+    prepare: () => ({
+      req,
+      accept: (json) => {
+        const validated = MealParseSchema.safeParse(json);
+        if (!validated.success) return null;
+        const safety = checkTextsSafety(collectStrings(validated.data), { echoSource: text });
+        return safety.safe ? validated.data : null;
+      },
+    }),
     lastResort: () => ({ meals: [], exercise: [], unparsed: [text] }),
   });
   return {
@@ -359,25 +370,27 @@ export async function summarizePeriod(
 ): Promise<SummarizePeriodResult> {
   const { detailLevel, externalConsent } = params;
   assertNoRawRecords(params.bundle);
-  const { provider, bundle } = gateBundleTask(params.provider, params.bundle, externalConsent);
-
-  const req: CompletionRequest = {
-    system: buildWeeklyNarrativeSystemPrompt(bundle, detailLevel),
-    messages: [{ role: 'user', content: 'Summarize this period.' }],
-    responseSchema: WeeklyNarrativeJsonSchema,
-    maxTokens: DEFAULT_MAX_TOKENS,
-    temperature: 0.3,
-  };
 
   const outcome = await runTask<WeeklyNarrative>({
-    provider,
-    req,
+    provider: enforceExternalConsent(params.provider, externalConsent),
     externalConsent,
-    accept: (json) => {
-      const validated = WeeklyNarrativeSchema.safeParse(json);
-      if (!validated.success) return null;
-      return checkTextsSafety(collectStrings(validated.data)).safe ? validated.data : null;
-    },
+    prepare: (provider) => ({
+      req: {
+        system: buildWeeklyNarrativeSystemPrompt(
+          evidenceFor(provider, params.bundle, externalConsent),
+          detailLevel,
+        ),
+        messages: [{ role: 'user', content: 'Summarize this period.' }],
+        responseSchema: WeeklyNarrativeJsonSchema,
+        maxTokens: DEFAULT_MAX_TOKENS,
+        temperature: 0.3,
+      },
+      accept: (json) => {
+        const validated = WeeklyNarrativeSchema.safeParse(json);
+        if (!validated.success) return null;
+        return checkTextsSafety(collectStrings(validated.data)).safe ? validated.data : null;
+      },
+    }),
     lastResort: notEnoughDataNarrative,
   });
   return {
@@ -454,15 +467,17 @@ export async function parseNoteText(params: ParseNoteTextParams): Promise<ParseN
 
   const outcome = await runTask<NoteStructure>({
     provider,
-    req,
     externalConsent,
-    accept: (json) => {
-      const validated = NoteStructureSchema.safeParse(json);
-      if (!validated.success) return null;
-      if (!medicationNumbersAreFromInput(validated.data, text)) return null;
-      const safety = checkTextsSafety(collectStrings(validated.data), { echoSource: text });
-      return safety.safe ? validated.data : null;
-    },
+    prepare: () => ({
+      req,
+      accept: (json) => {
+        const validated = NoteStructureSchema.safeParse(json);
+        if (!validated.success) return null;
+        if (!medicationNumbersAreFromInput(validated.data, text)) return null;
+        const safety = checkTextsSafety(collectStrings(validated.data), { echoSource: text });
+        return safety.safe ? validated.data : null;
+      },
+    }),
     lastResort: () => ({ candidates: [], unparsed: [text] }),
   });
   return {

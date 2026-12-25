@@ -53,9 +53,10 @@ export default function PrivacyPage() {
           <strong>Findings worked out from your records.</strong> These are figures such as
           &ldquo;average post-dinner reading across 14 comparable days&rdquo;, how many records you
           have, and which comparisons could not be made and why. An average or percentage is sent
-          only if it covers at least {MIN_SHARED_GROUP} of your records, and a comparison only if
-          every group in it does, so that a single reading cannot be passed off as an average. Your
-          stored readings, meals and notes are not sent.
+          only if it covers at least {MIN_SHARED_GROUP} of your records, so that a single reading
+          cannot be passed off as an average. Figures that could be subtracted from one another to
+          work out fewer than that are not sent together. Your stored readings, meals and notes are
+          not sent.
         </li>
         <li>
           <strong>What you type for the assistant to read.</strong> Your questions, and the text you
@@ -65,7 +66,8 @@ export default function PrivacyPage() {
       </ul>
       <p>
         The minimum of {MIN_SHARED_GROUP} makes it harder to work back to one record. It does not
-        make the figures anonymous.
+        make the figures anonymous: a percentage can still show that a reading was out of range, for
+        example.
       </p>
       <p>
         Without your consent neither is sent, and the local engine answers instead. You can withdraw

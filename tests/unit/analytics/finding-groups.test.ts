@@ -78,29 +78,24 @@ describe('dinners with no carb amount', () => {
   });
 });
 
-describe('the smallest group behind a finding', () => {
-  it('is the number of pairs when meals were matched', () => {
+describe('the records behind each stated number', () => {
+  const stated = (finding: { figures: { label: string; records: number }[] }) =>
+    Object.fromEntries(finding.figures.map((f) => [f.label, f.records]));
+
+  it('counts the pairs when meals were matched', () => {
     const finding = postDinnerActivityComparison(dinners(24, () => 45))!;
-    expect(finding.smallestGroup).toBe(12);
+    expect(stated(finding)).toEqual({ 'change on active days': 12, 'change on other days': 12 });
   });
 
-  it('is the smallest group whose average is stated otherwise', () => {
+  it('counts each carb group apart, down to a single meal', () => {
     // Ten low-carb dinners, five high-carb, and a single medium one on the last day.
     const input = dinners(16, (day) => (day === 16 ? 45 : day % 3 === 0 ? 80 : 20));
     input.glucose = input.glucose.filter((g) => !g.id.endsWith('--5'));
-    const finding = postMealResponseByCarbBucket(input)!;
-    expect(finding.metrics.comparedOn).toBe('level after the meal');
-    expect(finding.metrics.mediumN).toBe(1);
-    expect(finding.smallestGroup).toBe(1);
-  });
-
-  it('keeps a matched finding free of an average that covers one meal', () => {
-    const input = dinners(31, (day) => (day === 31 ? 45 : day % 2 === 0 ? 80 : 20));
-    const finding = postMealResponseByCarbBucket(input)!;
-    expect(finding.metrics.comparedOn).toBe('change from before the meal, matched meals');
-    expect(finding.metrics.mediumN).toBe(1);
-    expect(finding.metrics.mediumAvgMgdl).toBeNull();
-    expect(finding.smallestGroup).toBe(finding.metrics.matchedPairs);
+    expect(stated(postMealResponseByCarbBucket(input)!)).toEqual({
+      'level after low-carb meals': 10,
+      'level after medium-carb meals': 1,
+      'level after high-carb meals': 5,
+    });
   });
 });
 

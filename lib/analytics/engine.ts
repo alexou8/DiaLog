@@ -7,15 +7,15 @@
  * over-claim confidence a small sample doesn't support.
  */
 import { EVIDENCE_THRESHOLDS } from '@/lib/domain/evidence';
-import type { Finding } from '@/lib/domain/evidence';
 import { dayKeyInZone } from '@/lib/domain/time';
 import { summarizeGlucose, type GlucoseSummary } from './glucose';
-import { runAssociations } from './associations';
+import { runAssociations, type SourcedFinding } from './associations';
 import { detectAnomalies, type AnomalyFlag } from './ml/anomaly';
 import { clusterDayPatterns, type DayCluster } from './ml/cluster';
 import { detectTrend, type TrendResult } from './ml/trend';
 import { analyzeFeatureImportance, type FeatureImportanceResult } from './ml/importance';
 import { buildMealEpisodes, episodeCoverage, type EpisodeCoverage } from './meal-episodes';
+import type { ReadingWeights } from './figures';
 import type { AnalyticsInput } from './types';
 
 export interface SkippedAnalysis {
@@ -47,7 +47,9 @@ export interface AnalyticsResult {
   /** Unit the findings were written in. Analysis is always mg/dL. */
   displayUnit: 'MGDL' | 'MMOLL';
   summary: GlucoseSummary;
-  findings: Finding[];
+  /** Each reading's share of `summary.averageMgdl` (see figures.ts). */
+  averageWeights: ReadingWeights;
+  findings: SourcedFinding[];
   anomalies: AnomalyFlag[];
   trend: TrendResult;
   dayPatterns: DayCluster[] | null;
@@ -155,6 +157,7 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
   return {
     displayUnit: input.displayUnit ?? 'MGDL',
     summary,
+    averageWeights: new Map(input.glucose.map((g) => [g.id, 1 / input.glucose.length])),
     findings,
     anomalies,
     trend,

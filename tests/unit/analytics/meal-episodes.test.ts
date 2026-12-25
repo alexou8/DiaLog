@@ -164,6 +164,8 @@ describe('pairComparable', () => {
     exclusion: null,
     firstOutcomeAt: null,
     lastOutcomeAt: null,
+    baselineReadingId: null,
+    outcomeReadings: [],
     ...extra,
   });
 

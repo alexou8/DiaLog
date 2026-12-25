@@ -7,15 +7,15 @@
  * numbers come out into the bundle that the assistant is allowed to see.
  */
 import { cache } from 'react';
-import type { GlucoseUnit, Profile } from '@prisma/client';
+import type { Profile } from '@prisma/client';
 import { runAnalytics, type AnalyticsResult } from '@/lib/analytics/engine';
 import { buildInsights, type InsightCard } from '@/lib/analytics/insights';
 import type { AnalyticsInput } from '@/lib/analytics/types';
-import type { EvidenceBundle } from '@/lib/ai/types';
 import { loadAnalyticsWindow } from '@/lib/db/health-records';
 import { withheldForExperiment } from './experiment-service';
-import { fromMgdl, unitLabel } from '@/lib/domain/units';
 import { daysAgo } from '@/lib/domain/time';
+
+export { toEvidenceBundle } from './evidence-bundle';
 
 export interface AnalyticsWindow {
   from: Date;
@@ -126,66 +126,4 @@ async function computeAnalysis(
 
 export function insightsFor(result: AnalyticsResult): InsightCard[] {
   return buildInsights(result);
-}
-
-/** Round to the precision that makes sense for the display unit. */
-function display(mgdl: number | null, unit: GlucoseUnit): number | null {
-  if (mgdl == null) return null;
-  const value = fromMgdl(mgdl, unit);
-  return unit === 'MMOLL' ? Math.round(value * 10) / 10 : Math.round(value);
-}
-
-/**
- * Build the evidence bundle handed to the assistant. Contains aggregates and
- * graded findings only — never a list of readings.
- */
-export function toEvidenceBundle(
-  result: AnalyticsResult,
-  profile: Profile,
-  window: AnalyticsWindow,
-): EvidenceBundle {
-  const unit = profile.glucoseUnit;
-  const s = result.summary;
-
-  return {
-    generatedAt: new Date().toISOString(),
-    periodStart: window.from.toISOString(),
-    periodEnd: window.to.toISOString(),
-    units: unitLabel(unit) as 'mg/dL' | 'mmol/L',
-    targetRange: {
-      low: display(profile.targetLowMgdl, unit) ?? 0,
-      high: display(profile.targetHighMgdl, unit) ?? 0,
-    },
-    summary: {
-      readingCount: s.count,
-      average: display(s.averageMgdl, unit),
-      median: display(s.medianMgdl, unit),
-      standardDeviation: display(s.sdMgdl, unit),
-      coefficientOfVariationPercent: s.cv == null ? null : Math.round(s.cv * 1000) / 10,
-      percentOfReadingsInTargetRange:
-        s.percentInRange == null ? null : Math.round(s.percentInRange),
-      percentOfReadingsAboveTargetRange:
-        s.percentAboveRange == null ? null : Math.round(s.percentAboveRange),
-      percentOfReadingsBelowTargetRange:
-        s.percentBelowRange == null ? null : Math.round(s.percentBelowRange),
-      daysWithReadings: s.daysWithReadings,
-      readingsPerDay: s.readingsPerDay == null ? null : Math.round(s.readingsPerDay * 10) / 10,
-      trendClassification: result.trend.classification,
-      trendDaysOfData: result.trend.sampleSize,
-      trendChangePerWeek:
-        result.trend.slopeMgdlPerDay == null
-          ? null
-          : display(result.trend.slopeMgdlPerDay * 7, unit),
-      unusualReadingCount: result.anomalies.length,
-    },
-    findings: result.findings,
-    dataQuality: {
-      recordCounts: result.dataQuality.counts,
-      coverageDays: result.dataQuality.coverageDays,
-      skippedAnalyses: result.dataQuality.skippedAnalyses.map((skipped) => ({
-        analysis: skipped.analysis,
-        reason: skipped.reason,
-      })),
-    },
-  };
 }

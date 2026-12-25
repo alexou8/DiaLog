@@ -9,7 +9,6 @@ export function makeFinding(overrides: Partial<Finding> = {}): Finding {
     kind: 'post_meal_spike',
     statement: 'Your glucose tends to rise after breakfast on weekdays.',
     sampleSize: 25,
-    smallestGroup: 12,
     evidenceLevel: 'EMERGING',
     source: 'STATISTICAL',
     metrics: { avgRiseMgdl: 42, count: 25 },
@@ -33,6 +32,10 @@ export function makeBundle(overrides: Partial<EvidenceBundle> = {}): EvidenceBun
       recordCounts: { glucose: 310, meals: 120, exercise: 40 },
       coverageDays: 84,
       skippedAnalyses: [],
+    },
+    shareable: {
+      summary: { average: { value: 142, records: 310 } },
+      findings: { 'finding-1': [] },
     },
     ...overrides,
   };
