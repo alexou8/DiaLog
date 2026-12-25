@@ -25,6 +25,7 @@ import {
   smallestPValue,
   WORTHWHILE_DIFFERENCE_MGDL,
 } from '@/lib/experiments/design';
+import { MEAL_EPISODE_RULES } from '@/lib/analytics/meal-episodes';
 import { mulberry32 } from '@/lib/analytics/ml/cluster';
 
 const plan = (blocks: number) => ({
@@ -142,6 +143,21 @@ describe('interval from inverting the test', () => {
   it('has no finite interval when the design is too small to reject anything', () => {
     expect(invertRandomizationTest([-30, -31, -32, -33, -34], ALPHA)).toBeNull();
     expect(invertRandomizationTest([], ALPHA)).toBeNull();
+  });
+});
+
+describe('the written method', () => {
+  it('docs/EXPERIMENTS.md quotes the measurement rules the code uses', () => {
+    const doc = readFileSync(join(process.cwd(), 'docs', 'EXPERIMENTS.md'), 'utf8').replace(
+      /\s+/g,
+      ' ',
+    );
+    const rules = MEAL_EPISODE_RULES;
+    expect(doc).toContain(
+      `${rules.outcomeStartMin} to ${rules.outcomeEndMin} minutes after eating, in ${rules.binMin}-minute bins`,
+    );
+    expect(doc).toContain(`in the ${rules.baselineMaxAgeMin} minutes before eating`);
+    expect(doc).toContain(`another meal or snack in the ${rules.minGapBeforeMin} minutes before`);
   });
 });
 

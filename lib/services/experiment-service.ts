@@ -15,7 +15,7 @@ import { randomInt } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/lib/db/prisma';
-import { glucoseInWindow, mealsInWindow } from '@/lib/db/health-records';
+import { experimentRecords, glucoseInWindow, mealsInWindow } from '@/lib/db/health-records';
 import { buildMealEpisodes } from '@/lib/analytics/meal-episodes';
 import type { WithheldAnalyses } from '@/lib/analytics/types';
 import { dayKeyInZone, daysAgo, zonedDateToUtc } from '@/lib/domain/time';
@@ -161,8 +161,12 @@ export async function listExperiments(userId: string): Promise<ExperimentView[]>
   return rows.map(toView);
 }
 
-export async function getExperiment(userId: string, id: string): Promise<ExperimentView | null> {
-  const row = await prisma.experiment.findFirst({ where: { id, userId }, include: withDays });
+export async function getExperiment(
+  userId: string,
+  id: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<ExperimentView | null> {
+  const row = await db.experiment.findFirst({ where: { id, userId }, include: withDays });
   return row ? toView(row) : null;
 }
 
@@ -205,6 +209,8 @@ export async function createExperiment(
         mealType: habit.mealType,
         plan: { ...planSnapshot(habit.id, input.blocks, habit.mealName) },
         activeKey: userId,
+        // The same instant the draw was made, which decides what may count.
+        createdAt: now,
         days: { create: days },
       },
       select: { id: true },
@@ -227,23 +233,31 @@ export async function recordAdherence(
   input: { experimentId: string; dayKey: string; adherence: Adherence },
   now = new Date(),
 ): Promise<AdherenceResult> {
-  const experiment = await prisma.experiment.findFirst({
-    where: { id: input.experimentId, userId, status: 'ACTIVE' },
-    select: { timezone: true },
+  return prisma.$transaction(async (tx) => {
+    // Writing the experiment row, though nothing on it changes, is what makes
+    // this safe next to a finalisation. If one is under way it either waits
+    // here and then finds the experiment closed, or is made to start again and
+    // sees this answer. An answer reported as saved is always in the result.
+    const open = await tx.experiment.updateMany({
+      where: { id: input.experimentId, userId, status: 'ACTIVE' },
+      data: { status: 'ACTIVE' },
+    });
+    if (open.count === 0) return 'not-found';
+    const { timezone } = await tx.experiment.findFirstOrThrow({
+      where: { id: input.experimentId, userId },
+      select: { timezone: true },
+    });
+    if (input.dayKey > dayKeyInZone(now, timezone)) return 'future-day';
+    const { count } = await tx.experimentDay.updateMany({
+      where: {
+        dayKey: input.dayKey,
+        experimentId: input.experimentId,
+        experiment: { userId, status: 'ACTIVE' },
+      },
+      data: { adherence: input.adherence },
+    });
+    return count === 1 ? 'saved' : 'not-found';
   });
-  if (!experiment) return 'not-found';
-  if (input.dayKey > dayKeyInZone(now, experiment.timezone)) return 'future-day';
-  const { count } = await prisma.experimentDay.updateMany({
-    where: {
-      dayKey: input.dayKey,
-      experimentId: input.experimentId,
-      // Repeated here, not just checked above: the write itself is scoped by
-      // owner, and a result stored in between cannot be edited underneath.
-      experiment: { userId, status: 'ACTIVE' },
-    },
-    data: { adherence: input.adherence },
-  });
-  return count === 1 ? 'saved' : 'not-found';
 }
 
 /**
@@ -255,11 +269,12 @@ export async function dayStatuses(
   view: ExperimentView,
   now = new Date(),
 ): Promise<Omit<DayResult, 'changeMgdl'>[]> {
-  const days = await computeDays(userId, view, now, null);
+  const days = await computeDays(prisma, userId, view, now, null);
   return days.map(({ changeMgdl: _hidden, ...rest }) => rest);
 }
 
 async function computeDays(
+  db: Prisma.TransactionClient,
   userId: string,
   view: ExperimentView,
   now: Date,
@@ -272,7 +287,10 @@ async function computeDays(
     from: zonedDateToUtc(`${addDays(view.startDay, -1)}T00:00:00`, view.timezone),
     to: zonedDateToUtc(`${addDays(view.endDay, 2)}T00:00:00`, view.timezone),
   };
-  const [meals, glucose] = await Promise.all([mealsInWindow(window), glucoseInWindow(window)]);
+  const { meals, glucose } = await experimentRecords(db, window, {
+    fixedAt: view.createdAt,
+    firstDayAt: zonedDateToUtc(`${view.startDay}T00:00:00`, view.timezone),
+  });
   return dayResults({
     days: view.days,
     mealType: view.habit.mealType,
@@ -286,11 +304,20 @@ async function computeDays(
 
 export type FinishResult = 'finished' | 'not-found' | 'not-ready';
 
+/** Each retry means someone else's write got in between; more than this is not normal use. */
+const FINISH_ATTEMPTS = 5;
+
 /**
  * Stop the experiment and store its result, once.
  *
  * `completed` is refused until the last day has settled. Ending early is
  * always allowed: someone who wants to stop must be able to.
+ *
+ * The plan, the answers, the meals and the readings are read, and the result
+ * written, in one repeatable-read transaction. The result is permanent, so it
+ * must describe the record as it was at a single moment, never the meals from
+ * before an import with the readings from after it. If an answer was saved in
+ * the meantime Postgres refuses the write, and the whole step runs again.
  */
 export async function finishExperiment(
   userId: string,
@@ -298,7 +325,30 @@ export async function finishExperiment(
   how: 'completed' | 'ended-early',
   now = new Date(),
 ): Promise<FinishResult> {
-  const view = await getExperiment(userId, id);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction((tx) => finishOnce(tx, userId, id, how, now), {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        timeout: 15_000,
+      });
+    } catch (error) {
+      const conflict =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+      if (!conflict || attempt === FINISH_ATTEMPTS) throw error;
+      // A moment for the other write to finish, longer each time.
+      await new Promise((resolve) => setTimeout(resolve, attempt * 30));
+    }
+  }
+}
+
+async function finishOnce(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  id: string,
+  how: 'completed' | 'ended-early',
+  now: Date,
+): Promise<FinishResult> {
+  const view = await getExperiment(userId, id, tx);
   if (!view || view.status !== 'ACTIVE') return 'not-found';
   const ready = now >= view.readyAt;
   if (how === 'completed' && !ready) return 'not-ready';
@@ -306,12 +356,12 @@ export async function finishExperiment(
   // early: every planned day happened.
   const endedEarly = !ready;
 
-  const days = await computeDays(userId, view, now, endedEarly ? now : null);
+  const days = await computeDays(tx, userId, view, now, endedEarly ? now : null);
   const result: StoredResult = {
     days,
     analysis: analyzeExperiment(days, view.plan, { endedEarly }),
   };
-  const { count } = await prisma.experiment.updateMany({
+  const { count } = await tx.experiment.updateMany({
     where: { id, userId, status: 'ACTIVE' },
     data: {
       status: endedEarly ? 'ENDED_EARLY' : 'COMPLETED',
@@ -320,7 +370,6 @@ export async function finishExperiment(
       result: result as unknown as Prisma.InputJsonObject,
     },
   });
-  // 0 means another tab got there first; its result stands.
   return count === 1 ? 'finished' : 'not-found';
 }
 

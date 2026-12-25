@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { requireOnboardedUser } from '@/lib/auth/current-user';
 import { dayStatuses, getExperiment } from '@/lib/services/experiment-service';
 import { CARE_TEAM_PROMPT, SKIP_DAY_NOTE } from '@/lib/experiments/habits';
-import { experimentProgress, formatDay, LONG_DAY } from '@/lib/experiments/progress';
+import { experimentProgress, formatDay, formatOpening, LONG_DAY } from '@/lib/experiments/progress';
 import { ButtonLink, Callout, Card, PageHeader, Section } from '@/components/ui';
 import {
   AdherenceForm,
@@ -77,8 +77,15 @@ export default async function ExperimentPage({ params }: { params: Promise<{ id:
           <h3 className="mt-6 font-semibold">So the day can be measured</h3>
           <ul className="dl-measure mt-1 list-disc space-y-1 pl-5 text-ink-muted">
             <li>Take a reading in the 30 minutes before {habit.mealName}.</li>
-            <li>Log {habit.mealName} when you eat, and nothing else for the next hour.</li>
-            <li>Take at least one reading 1 to 3 hours after.</li>
+            <li>
+              Log {habit.mealName} when you eat, and log snacks too. One in the hour before{' '}
+              {habit.mealName} means the day cannot be measured.
+            </li>
+            <li>Take at least one reading 1 to 3 hours after, before you eat anything else.</li>
+            <li>
+              If you need food, for a low or for any other reason, have it. The day is left out and
+              the reason is shown. Nothing else is affected.
+            </li>
             <li>
               If it is easy, eat much the same {habit.mealName} on both days of a pair. Different
               food adds noise that can hide a difference.
@@ -111,8 +118,8 @@ export default async function ExperimentPage({ params }: { params: Promise<{ id:
         <Card>
           <h2 className="text-xl font-semibold">The last day is over</h2>
           <p className="dl-measure mt-2 text-ink-muted">
-            The result opens at 3:00 in the morning, once the readings after your last{' '}
-            {habit.mealName} are in.
+            The result opens at {formatOpening(view.readyAt, view.timezone, locale)}, once the
+            readings after your last {habit.mealName} are in.
           </p>
         </Card>
       ) : null}

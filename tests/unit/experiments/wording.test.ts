@@ -136,6 +136,57 @@ describe('experiment wording', () => {
   });
 });
 
+describe('a verdict that rules out a worthwhile drop', () => {
+  const describeDifferences = (differences: number[], unit: 'MGDL' | 'MMOLL' = 'MGDL') => {
+    const days: DayResult[] = buildSchedule(5, differences.length, '2026-03-01').map((d) => ({
+      ...d,
+      adherence: 'FOLLOWED',
+      status: 'usable',
+      changeMgdl: 40 + (d.arm === 'HABIT' ? differences[d.blockIndex]! : 0),
+    }));
+    const analysis = analyzeExperiment(
+      days,
+      {
+        blocks: differences.length,
+        requiredBlocks: requiredBlocks(differences.length),
+        alpha: ALPHA,
+        worthwhileDifferenceMgdl: WORTHWHILE_DIFFERENCE_MGDL,
+      },
+      { endedEarly: false },
+    );
+    expect(analysis.reason).toBe('no-worthwhile-drop');
+    return describeResult(
+      HABITS['walk-after-dinner'],
+      analysis,
+      days,
+      WORTHWHILE_DIFFERENCE_MGDL,
+      unit,
+    );
+  };
+
+  // The headline used to read "if there is a difference, it is probably
+  // smaller than 18 mg/dL" over a measured rise of 33 mg/dL.
+  it('never claims a large rise is small, and says the habit days were higher', () => {
+    for (const differences of [
+      [-1, 40, 40, 40, 40, 40],
+      [0, 25, 25, 25, 25, 25],
+    ]) {
+      const text = describeDifferences(differences);
+      const all = `${text.headline} ${text.meaning}`;
+      expect(all).not.toMatch(/if there is a difference|probably smaller than|no difference/i);
+      expect(text.headline).toMatch(/rose \d+ mg\/dL more .* on walk days/);
+      expect(text.headline).toMatch(/drop of 18 mg\/dL or more is unlikely/);
+      expect(text.meaning).toMatch(/A larger rise is possible too/);
+    }
+  });
+
+  it('states only the excluded drop when the habit days were not higher', () => {
+    const text = describeDifferences([3, -8, 5, -7, 1, -6, 4, -5]);
+    expect(text.headline).toBe('Not supported: a drop of 18 mg/dL or more is unlikely.');
+    expect(text.meaning).toMatch(/smaller drop is still possible/i);
+  });
+});
+
 describe('a range that touches zero', () => {
   // Seen in the demo: "between 0.0 mmol/L and 2.0 mmol/L smaller".
   it('is put in words rather than as a zero amount', () => {

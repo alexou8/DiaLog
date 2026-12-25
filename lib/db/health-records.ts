@@ -95,6 +95,40 @@ export function mealsInWindow({ userId, from, to }: WindowArgs) {
   });
 }
 
+/**
+ * The meals and readings a personal experiment may use. Anything timed on or
+ * after its first day that was already stored when the order was drawn is left
+ * out: imports accept times up to a day ahead, and an outcome that existed
+ * before the draw was not produced by it. Earlier records stay, because they
+ * can show a snack or a starting reading just before the first meal.
+ *
+ * Takes the client so both reads can share the caller's transaction, and runs
+ * them one after the other because a transaction is a single connection.
+ */
+export async function experimentRecords(
+  db: Prisma.TransactionClient,
+  { userId, from, to }: WindowArgs,
+  plan: { fixedAt: Date; firstDayAt: Date },
+) {
+  const where = {
+    userId,
+    takenAt: { gte: from, lte: to },
+    OR: [{ takenAt: { lt: plan.firstDayAt } }, { createdAt: { gt: plan.fixedAt } }],
+  };
+  const orderBy = { takenAt: 'asc' } as const;
+  const meals = await db.meal.findMany({
+    where,
+    orderBy,
+    select: { id: true, takenAt: true, mealType: true, carbsG: true, description: true },
+  });
+  const glucose = await db.glucoseReading.findMany({
+    where,
+    orderBy,
+    select: { id: true, takenAt: true, valueMgdl: true, context: true },
+  });
+  return { meals, glucose };
+}
+
 export function exerciseInWindow({ userId, from, to }: WindowArgs) {
   return prisma.exerciseSession.findMany({
     where: { userId, takenAt: { gte: from, lte: to } },

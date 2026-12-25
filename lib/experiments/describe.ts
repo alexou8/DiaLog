@@ -126,10 +126,17 @@ export function describeResult(
   const worthwhile = formatDelta(worthwhileMgdl, unit);
   const pairs = (n: number) => `${n} ${n === 1 ? 'pair' : 'pairs'} of days`;
 
+  // The test asked whether a drop of the planned size can be ruled out. It says
+  // nothing about how large a rise might be, so when the habit days came out
+  // higher that is said, with its size, rather than folded into "small".
+  const gap = analysis.differenceMgdl === null ? '' : formatDelta(analysis.differenceMgdl, unit);
+  const higherBy = (analysis.differenceMgdl ?? 0) > 0 && Number.parseFloat(gap) > 0 ? gap : null;
   const headlines: Record<ExperimentAnalysis['reason'], string> = {
     'smaller-rise': `Supported: your glucose rose less after ${habit.mealName} on ${habit.habitDays}.`,
     'larger-rise': `Not supported: your glucose rose more, not less, after ${habit.mealName} on ${habit.habitDays}.`,
-    'no-worthwhile-drop': `Not supported: if there is a difference, it is probably smaller than ${worthwhile}.`,
+    'no-worthwhile-drop': higherBy
+      ? `Not supported: your glucose rose ${higherBy} more after ${habit.mealName} on ${habit.habitDays}, and a drop of ${worthwhile} or more is unlikely.`
+      : `Not supported: a drop of ${worthwhile} or more is unlikely.`,
     'interval-too-wide': 'Inconclusive: your days varied too much to tell the two apart.',
     'too-few-blocks': 'Inconclusive: too few complete pairs of days to judge.',
     'ended-early': 'Inconclusive: this experiment was ended before its last day.',
@@ -158,7 +165,12 @@ export function describeResult(
         ? ` The difference is real by that rule but small: under ${worthwhile}, the size this plan set out to find.`
         : ''),
     'larger-rise': `The difference went the other way from the question, and a random order of days would give a gap this large with probability ${p}.`,
-    'no-worthwhile-drop': `The range leaves out any drop of ${worthwhile} or more, the size this plan set out to find. A smaller one is still possible.`,
+    'no-worthwhile-drop':
+      `The range leaves out any drop of ${worthwhile} or more, the size this plan set out to find.` +
+      (interval && interval.low < 0 ? ' A smaller drop is still possible.' : '') +
+      (higherBy && interval
+        ? ` A larger rise is possible too: the range reaches ${formatDelta(interval.high, unit)} larger, and chance alone could give a gap this large with probability ${p}.`
+        : ''),
     'interval-too-wide': `The range still includes both no difference and a drop of ${worthwhile} or more, so these days fit either answer (p = ${p}). That is not the same as showing the habit does nothing.`,
     'too-few-blocks': `The plan needed ${needed} complete pairs out of ${plannedBlocks} before it would answer, and ${completeBlocks} had a usable reading on both days. That minimum was fixed before the first day.`,
     'ended-early': `Stopping part-way can make a lucky run look like a result, so an experiment ended early is never marked supported or not supported. The numbers describe the ${pairs(completeBlocks)} that were measured, nothing more.`,

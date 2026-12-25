@@ -186,7 +186,31 @@ describe('day results', () => {
     expect(results.slice(2).every((r) => r.status === 'not-reached')).toBe(true);
   });
 
-  it('starts tomorrow in the person’s own time zone and settles at 3 am the next day', () => {
+  it('keeps the whole outcome window open on the night the clocks change', () => {
+    // Toronto, 8 March 2026: 02:00 becomes 03:00. A dinner at 23:45 on the 7th
+    // is measured until 03:45 on the clock. A fixed 03:00 cut-off closed the
+    // day 45 minutes early and froze a result without the last readings.
+    expect(daySettledAt('2026-03-07', TZ).toISOString()).toBe('2026-03-08T08:00:00.000Z');
+    const at = Date.parse('2026-03-08T04:45:00Z');
+    const args = {
+      days: days.filter((d) => d.dayKey === '2026-03-07'),
+      mealType: 'DINNER' as const,
+      timezone: TZ,
+      meals: [meal(at)],
+      glucose: [reading(at - 10 * MIN, 110), reading(at + 165 * MIN, 150)],
+    };
+    expect(dayResults({ ...args, now: new Date('2026-03-08T07:20:00Z') })[0]!.status).toBe(
+      'pending',
+    );
+    expect(dayResults({ ...args, now: new Date('2026-03-08T08:00:00Z') })[0]).toMatchObject({
+      status: 'usable',
+      changeMgdl: 40,
+    });
+    // Autumn: 1 November is 25 hours long; three elapsed hours after midnight.
+    expect(daySettledAt('2026-10-31', TZ).toISOString()).toBe('2026-11-01T07:00:00.000Z');
+  });
+
+  it('starts tomorrow in the person’s own time zone and settles three hours after midnight', () => {
     // 02:00 UTC on the 6th is still the evening of the 5th in Toronto.
     expect(firstPlanDay(new Date('2026-03-06T02:00:00Z'), TZ)).toBe('2026-03-06');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');

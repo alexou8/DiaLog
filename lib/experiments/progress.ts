@@ -52,6 +52,13 @@ export function experimentProgress(
   };
 }
 
+/** The clock time the result opens, "3:00 a.m." on all but two nights a year. */
+export function formatOpening(readyAt: Date, timezone: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { timeZone: timezone, timeStyle: 'short' }).format(
+    readyAt,
+  );
+}
+
 /** "Fri, Dec 26" for a YYYY-MM-DD key. The key is already local, so it is read as UTC. */
 export function formatDay(
   dayKey: string,

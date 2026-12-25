@@ -3,7 +3,7 @@
  * lifecycle, no peeking, and erasure. The server actions are called for real,
  * with only Next's request-scoped APIs stood in for.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const jar = vi.hoisted(() => ({ session: undefined as string | undefined }));
 vi.mock('next/headers', () => ({
@@ -31,7 +31,8 @@ import {
 } from '@/lib/actions/experiments';
 import { signSession } from '@/lib/auth/session';
 import { deleteAllHealthData } from '@/lib/db/health-records';
-import { zonedDateToUtc } from '@/lib/domain/time';
+import { dayKeyInZone, zonedDateToUtc } from '@/lib/domain/time';
+import { addDays } from '@/lib/experiments/design';
 import { analyzeUser } from '@/lib/services/analytics-service';
 import {
   createExperiment,
@@ -218,6 +219,123 @@ describe('lifecycle', () => {
     expect(await mark('2026-03-03')).toBe('not-found');
     const { result } = (await getExperiment(owner.user.id, view.id))!;
     expect(result!.days[1]!.adherence).toBe('NOT_FOLLOWED');
+    await deleteAllHealthData(owner.user.id);
+  });
+});
+
+describe('integrity of the result', () => {
+  // Also when an assertion fails, so one failure does not become nine.
+  afterEach(() => deleteAllHealthData(owner.user.id));
+
+  it('leaves out meals and readings that already existed when the order was drawn', async () => {
+    // Imports accept times up to 24 hours ahead, so tomorrow's dinner can be in
+    // the record before the plan is. Those numbers were known at the draw.
+    const now = new Date();
+    const firstDay = addDays(dayKeyInZone(now, TZ), 1);
+    const dinner = zonedDateToUtc(`${firstDay}T18:30:00`, TZ).getTime();
+    const early = { userId: owner.user.id, createdAt: new Date(now.getTime() - 60_000) };
+    const meal = { mealType: 'DINNER' as const, description: 'Dinner' };
+    await prisma.meal.create({
+      data: { ...early, ...meal, takenAt: new Date(dinner), dedupeKey: 'pre-dinner' },
+    });
+    await prisma.glucoseReading.createMany({
+      data: [
+        [dinner - 10 * MIN, 110],
+        [dinner + 90 * MIN, 300],
+      ].map(([t, valueMgdl]) => ({
+        ...early,
+        takenAt: new Date(t!),
+        valueMgdl: valueMgdl!,
+        dedupeKey: `pre-${t}`,
+      })),
+    });
+    const created = await createExperiment(
+      owner.user.id,
+      { habitId: 'walk-after-dinner', blocks: 4, timezone: TZ },
+      now,
+      1,
+    );
+    if (!created.ok) throw new Error(created.reason);
+    const view = (await getExperiment(owner.user.id, created.id))!;
+    const later = new Date(view.readyAt.getTime() + MIN);
+    expect((await dayStatuses(owner.user.id, view, later))[0]!.status).toBe('no-meal');
+
+    // The same dinner logged afterwards counts.
+    await prisma.meal.create({
+      data: {
+        userId: owner.user.id,
+        ...meal,
+        takenAt: new Date(dinner + MIN),
+        createdAt: new Date(now.getTime() + MIN),
+        dedupeKey: 'post-dinner',
+      },
+    });
+    expect((await dayStatuses(owner.user.id, view, later))[0]!.status).toBe('no-reading-after');
+    await finishExperiment(owner.user.id, view.id, 'completed', later);
+    const { result } = (await getExperiment(owner.user.id, view.id))!;
+    expect(result!.days[0]).toMatchObject({ status: 'no-reading-after', changeMgdl: null });
+    await deleteAllHealthData(owner.user.id);
+  });
+
+  it('never stores a result that disagrees with an answer it reported as saved', async () => {
+    for (let round = 0; round < 6; round++) {
+      const view = await start(owner.user.id, 6);
+      const saves = view.days.map((day) =>
+        recordAdherence(
+          owner.user.id,
+          { experimentId: view.id, dayKey: day.dayKey, adherence: 'NOT_FOLLOWED' },
+          AFTER,
+        ),
+      );
+      const [finished, ...answers] = await Promise.all([
+        finishExperiment(owner.user.id, view.id, 'completed', AFTER),
+        ...saves,
+      ]);
+      expect(finished).toBe('finished');
+      const done = (await getExperiment(owner.user.id, view.id))!;
+      const saved = answers.map((a) => (a === 'saved' ? 'NOT_FOLLOWED' : null));
+      expect(done.days.map((d) => d.adherence)).toEqual(saved);
+      expect(done.result!.days.map((d) => d.adherence)).toEqual(saved);
+      await deleteAllHealthData(owner.user.id);
+    }
+  });
+
+  it('is computed from one snapshot when an import lands half way through', async () => {
+    const view = await start(owner.user.id, 6);
+    await logDinners(owner.user.id, view);
+    const day = view.days[0]!;
+    const at = zonedDateToUtc(`${day.dayKey}T18:30:00`, TZ).getTime();
+    const common = { userId: owner.user.id };
+    // An import holds the readings table while the result is being worked out,
+    // so the meals are read before it commits and the readings after. Seeing
+    // the new reading without the new snack would credit it to dinner.
+    let finishing!: Promise<string>;
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "GlucoseReading" IN ACCESS EXCLUSIVE MODE`;
+      finishing = finishExperiment(owner.user.id, view.id, 'completed', AFTER);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await tx.meal.create({
+        data: {
+          ...common,
+          takenAt: new Date(at + 95 * MIN),
+          mealType: 'SNACK',
+          description: 'Snack',
+          dedupeKey: 'mid-snack',
+        },
+      });
+      await tx.glucoseReading.create({
+        data: {
+          ...common,
+          takenAt: new Date(at + 100 * MIN),
+          valueMgdl: 380,
+          dedupeKey: 'mid-reading',
+        },
+      });
+    });
+    expect(await finishing).toBe('finished');
+    const { result } = (await getExperiment(owner.user.id, view.id))!;
+    const before = day.arm === 'HABIT' ? 35 : 60;
+    expect(result!.days[0]).toMatchObject({ status: 'usable', changeMgdl: before });
     await deleteAllHealthData(owner.user.id);
   });
 });

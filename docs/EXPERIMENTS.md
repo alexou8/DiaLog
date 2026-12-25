@@ -18,16 +18,17 @@ Everything below is written to the database when the experiment is created and i
 never edited. `lib/experiments/design.ts` holds the rules, with a version number
 stored in each plan.
 
-| Part       | Rule                                                                                                                                                                                                                                                                   |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Habit      | One of a closed list: a short walk after dinner, a short walk after lunch, vegetables and protein first at dinner.                                                                                                                                                     |
-| Design     | 4, 6, 8, 10 or 12 pairs of consecutive days (8 by default). In each pair one day is the habit and one is usual, and a fair coin decides the order. The seed comes from the system's cryptographic source and is stored.                                                |
-| Start      | Tomorrow, in the time zone of the profile. No reading that already exists can be part of it.                                                                                                                                                                           |
-| Outcome    | For the first logged meal of the planned type each day: average glucose 60 to 180 minutes after eating, in 5-minute bins and only up to the next meal, minus the last reading in the 30 minutes before eating. The same rules as every other meal analysis in the app. |
-| Comparison | By assignment. A day counts as what the plan said it was, whether or not it was followed.                                                                                                                                                                              |
-| Test       | Exact two-sided randomization test on the mean within-pair difference, at 0.05.                                                                                                                                                                                        |
-| Minimum    | Two thirds of the pairs, and never fewer than 6, must be measured on both days.                                                                                                                                                                                        |
-| Target     | A difference of 1 mmol/L (18 mg/dL). The home-meter accuracy standard (ISO 15197) lets most readings be off by up to 15 mg/dL below 100 mg/dL and 15% above it, so smaller differences are hard to tell from the meter. A convention, not a clinical threshold.        |
+| Part       | Rule                                                                                                                                                                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Habit      | One of a closed list: a short walk after dinner, a short walk after lunch, vegetables and protein first at dinner.                                                                                                                                                           |
+| Design     | 4, 6, 8, 10 or 12 pairs of consecutive days (8 by default). In each pair one day is the habit and one is usual, and a fair coin decides the order. The seed comes from the system's cryptographic source and is stored.                                                      |
+| Start      | Tomorrow, in the time zone of the profile.                                                                                                                                                                                                                                   |
+| Outcome    | For the first logged meal of the planned type each day: average glucose 60 to 180 minutes after eating, in 15-minute bins and only up to the next meal, minus the last reading in the 30 minutes before eating. The same rules as every other meal analysis in the app.      |
+| Left out   | A day with another meal or snack in the 60 minutes before, or with one before the first reading afterwards. Also any meal or reading that was already stored when the order was drawn: imports accept times up to a day ahead, and those numbers were known before the draw. |
+| Comparison | By assignment. A day counts as what the plan said it was, whether or not it was followed.                                                                                                                                                                                    |
+| Test       | Exact two-sided randomization test on the mean within-pair difference, at 0.05.                                                                                                                                                                                              |
+| Minimum    | Two thirds of the pairs, and never fewer than 6, must be measured on both days.                                                                                                                                                                                              |
+| Target     | A difference of 1 mmol/L (18 mg/dL). The home-meter accuracy standard (ISO 15197) lets most readings be off by up to 15 mg/dL below 100 mg/dL and 15% above it, so smaller differences are hard to tell from the meter. A convention, not a clinical threshold.              |
 
 Four pairs cannot answer: even if every pair agreed, the p-value could not go
 below 0.125. The setup page says so before you start and offers it as a practice
@@ -59,8 +60,12 @@ Someone who checks the score every evening and stops on a good day will find
   the after-dinner activity finding for the dinner walk, and the two exercise
   factors for both walks.
 - Ending early is always allowed, and is never marked supported or not supported.
-- The result is computed once, when the last day has settled (3 am the next
-  morning), and stored. Adding or deleting a reading afterwards does not change it.
+- The result is computed once and stored, after the last day has settled: three
+  hours after local midnight, which is 3 am except on the nights the clocks
+  change. Adding or deleting a reading afterwards does not change it.
+- The plan, the answers, the meals and the readings are read in one database
+  transaction, so an import or an answer that lands at the same moment is either
+  wholly in the result or wholly out of it.
 
 ## The analysis
 
@@ -75,11 +80,11 @@ Someone who checks the score every evening and stops on a good day will find
 4. The 95% interval is every constant difference that test would not reject. It is
    computed exactly, not searched for.
 
-| Verdict           | When                                                                                                                                                      |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Supported**     | p is 0.05 or less and the rise was smaller on habit days.                                                                                                 |
-| **Not supported** | p is 0.05 or less and the rise was larger on habit days, or the interval rules out a drop of 1 mmol/L or more. A smaller benefit may still exist.         |
-| **Inconclusive**  | Too few complete pairs, ended early, or an interval that still includes both no difference and a worthwhile one. It does not mean the habit does nothing. |
+| Verdict           | When                                                                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Supported**     | p is 0.05 or less and the rise was smaller on habit days.                                                                                                                                                          |
+| **Not supported** | p is 0.05 or less and the rise was larger on habit days, or the interval rules out a drop of 1 mmol/L or more. The second says nothing about a rise: when habit days came out higher, the result says by how much. |
+| **Inconclusive**  | Too few complete pairs, ended early, or an interval that still includes both no difference and a worthwhile one. It does not mean the habit does nothing.                                                          |
 
 Every planned day appears in the result, with the reason when it could not be
 measured.

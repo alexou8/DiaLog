@@ -101,11 +101,14 @@ export function firstPlanDay(now: Date, timezone: string): string {
 }
 
 /**
- * When a day's result can no longer change: 03:00 the next morning, three
- * hours (the outcome window) after the latest a meal could still be that day's.
+ * When a day's result can no longer change: the outcome window after the last
+ * moment a meal could still be that day's. Elapsed time from local midnight,
+ * not a clock time: on the night the clocks go forward 03:00 comes an hour
+ * early, and would have cut off readings still inside the window.
  */
 export function daySettledAt(dayKey: string, timezone: string): Date {
-  return zonedDateToUtc(`${addDays(dayKey, 1)}T03:00:00`, timezone);
+  const midnight = zonedDateToUtc(`${addDays(dayKey, 1)}T00:00:00`, timezone);
+  return new Date(midnight.getTime() + MEAL_EPISODE_RULES.outcomeEndMin * 60_000);
 }
 
 /** The fixed plan as stored, in enough detail to be read without this code. */
@@ -122,13 +125,14 @@ export interface PlanSnapshot {
 }
 
 export function planSnapshot(habitId: HabitId, blocks: number, mealName: string): PlanSnapshot {
-  const { baselineMaxAgeMin, outcomeStartMin, outcomeEndMin, binMin } = MEAL_EPISODE_RULES;
+  const { baselineMaxAgeMin, outcomeStartMin, outcomeEndMin, binMin, minGapBeforeMin } =
+    MEAL_EPISODE_RULES;
   return {
     version: PLAN_VERSION,
     habitId,
     blocks,
     design: `${blocks} blocks of two consecutive days. In each block one day is the habit and one is usual, in an order drawn at random when the plan was fixed.`,
-    outcome: `The first ${mealName} logged each day: average glucose ${outcomeStartMin}-${outcomeEndMin} minutes after eating (in ${binMin}-minute bins, up to the next meal) minus the last reading in the ${baselineMaxAgeMin} minutes before eating.`,
+    outcome: `The first ${mealName} logged each day: average glucose ${outcomeStartMin}-${outcomeEndMin} minutes after eating (in ${binMin}-minute bins, up to the next meal) minus the last reading in the ${baselineMaxAgeMin} minutes before eating. A day is left out when another meal or snack was logged in the ${minGapBeforeMin} minutes before, or before the first reading afterwards. Only meals and readings added after the plan was fixed count.`,
     analysis:
       'By assignment. Mean of the within-block differences, habit minus usual; exact two-sided randomization test over every possible order; interval from inverting that test.',
     alpha: ALPHA,
