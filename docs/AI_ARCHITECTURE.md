@@ -1,6 +1,6 @@
 # AI architecture
 
-DiaLog's AI assistant is built so that the model never sees a health record — only pre-aggregated, evidence-graded statistics — and every response it produces is filtered through deterministic guardrails before a user sees it. This document describes that pipeline precisely, citing the files that implement each piece.
+DiaLog's AI layer receives two kinds of input, and treats them differently. What comes from the **stored record** arrives only as pre-aggregated, evidence-graded statistics, never as individual readings or entries. What the **user types** for it to work on, a question or a quick-log entry, is passed word for word, and reaches an external provider only if that user has consented. Every response is filtered through deterministic guardrails before a user sees it. This document describes that pipeline precisely, citing the files that implement each piece.
 
 ## The analytics → evidence → AI separation
 
@@ -70,9 +70,9 @@ export interface Finding {
 }
 ```
 
-**Never sent**: individual glucose readings, meal descriptions, medication names/doses, symptom or mood notes, or any other raw record. **Sent**: counts, averages, percentages, evidence-graded statements about patterns (e.g. "your post-dinner readings are higher on days without an evening walk"), and which analyses were skipped and why. `toEvidenceBundle()` (`lib/services/analytics-service.ts`) is the single function that constructs this from an `AnalyticsResult` — it maps scalar summary numbers (already unit-converted for display) and passes `result.findings` through unchanged. Each finding's `statement` text is already worded in the user's chosen unit by that point: `analyzeUser()` passes `profile.glucoseUnit` into the analytics engine as `AnalyticsInput.displayUnit`, and every finding-building function in `lib/analytics/*` renders its numbers through `lib/analytics/format.ts` (`formatLevel()`/`formatDelta()`), never mg/dL text hardcoded, so an mmol/L user reads mmol/L in an assistant answer too.
+**Never in the bundle**: stored glucose readings, meal descriptions, medication names/doses, symptom or mood notes, or any other raw record. **In the bundle**: counts, averages, percentages, evidence-graded statements about patterns (e.g. "your post-dinner readings are higher on days without an evening walk"), and which analyses were skipped and why. `toEvidenceBundle()` (`lib/services/analytics-service.ts`) is the single function that constructs this from an `AnalyticsResult` — it maps scalar summary numbers (already unit-converted for display) and passes `result.findings` through unchanged. Each finding's `statement` text is already worded in the user's chosen unit by that point: `analyzeUser()` passes `profile.glucoseUnit` into the analytics engine as `AnalyticsInput.displayUnit`, and every finding-building function in `lib/analytics/*` renders its numbers through `lib/analytics/format.ts` (`formatLevel()`/`formatDelta()`), never mg/dL text hardcoded, so an mmol/L user reads mmol/L in an assistant answer too.
 
-The bundle is not the only thing a request carries: the user's **question**, and the **quick-log or note text** for the parsing tasks, are sent as the user message, word for word. That free text is why the consent gate below exists.
+The bundle is not the only thing a request carries: the user's **question**, and the **quick-log or note text** for the parsing tasks, are sent as the user message, word for word. If that text contains a reading, a dose or a meal, the provider sees it. That is why the consent gate below exists.
 
 ## The consent gate
 

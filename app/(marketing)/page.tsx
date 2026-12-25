@@ -165,8 +165,9 @@ export default function LandingPage() {
             </h2>
             <p className="mt-4 text-ink-muted">
               Health records are stored in your own account and never sold or used for advertising.
-              The assistant runs on a local, no-network explanation engine by default, so nothing is
-              sent to an external AI provider unless you turn that on yourself.
+              The assistant runs on a local, no-network explanation engine by default. If you
+              consent to an external AI provider, it receives your findings and what you type to the
+              assistant, but not your stored readings.
             </p>
             <p className="mt-4">
               <Link href="/privacy" className="font-semibold underline underline-offset-4">

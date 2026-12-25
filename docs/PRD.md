@@ -127,11 +127,12 @@ charts with accompanying `<table>` data alternatives
 ### Asking the assistant
 
 `app/app/assistant/page.tsx` + `AssistantPanel.tsx` → `askAssistantAction`
-(`lib/actions/assistant.ts`). The prompt is built from the user's
-evidence-graded `AnalyticsResult`/`EvidenceBundle`, never from raw health
+(`lib/actions/assistant.ts`). The prompt holds the user's
+question as typed and their evidence-graded `EvidenceBundle`, never their stored
 records (see `docs/AI_ARCHITECTURE.md`). Provider resolution is explicit arg
 → `AI_PROVIDER` env → `local`, and falls back to the local deterministic
-provider if the configured one is unavailable. Every response passes Zod
+provider if the configured one is unavailable, or is external and the user has
+not consented. Every response passes Zod
 schema validation, the guardrails regex filter, and a grounding check before
 display.
 
@@ -156,6 +157,7 @@ logged to `AuditEvent` before the row that would identify the actor is gone.
 
 | Feature                                                                                                      | Status                                                                                                                                                              | Evidence                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public demo at `/demo`: real analytics and import code over synthetic data, no account                       | Implemented                                                                                                                                                         | `app/(marketing)/demo/`, `lib/demo/`                                                                                                                                 |
 | Manual logging: glucose, meal, exercise, sleep, medication, weight, blood pressure, hydration, mood, symptom | Implemented                                                                                                                                                         | `lib/actions/records.ts` (11 `add*Action` exports), one Zod schema per type in `lib/validation.ts`                                                                   |
 | Quick-log (freeform text → structured proposal)                                                              | Implemented                                                                                                                                                         | `lib/actions/assistant.ts:proposeQuickLogAction`, `app/app/quick-log/`                                                                                               |
 | Unit-aware glucose display (mg/dL ↔ mmol/L)                                                                 | Implemented                                                                                                                                                         | `lib/domain/units.ts` (`fromMgdl`/`toMgdl`, plausibility bounds), storage always mg/dL                                                                               |
@@ -221,10 +223,11 @@ Derived from what the code actually enforces, not aspirational rules.
   (`lib/analytics/`) returns `null` for undefined results, per CLAUDE.md and
   consistent with the evidence-grading contract (not independently
   re-derived from source here).
-- **The AI layer never receives raw health records.** Prompts are built
-  exclusively from the evidence-graded `AnalyticsResult`/`EvidenceBundle`;
-  free-text user notes are redacted (`lib/ai/redact.ts`) before reaching any
-  `isExternal: true` provider without consent.
+- **The AI layer never receives stored health records.** What it sees of the
+  record is the evidence-graded `EvidenceBundle`. Text the user types for it (a
+  question, a quick-log entry) is passed word for word. Neither reaches an
+  `isExternal: true` provider without that user's consent; the local provider
+  answers instead (`lib/ai/provider.ts`).
 - **AI responses cannot contain dosing instructions.** Every response is
   checked against `lib/ai/guardrails.ts`'s regex filters and a grounding
   check before the user sees it; a match substitutes a safe template.
@@ -249,8 +252,9 @@ of the definition of done for UI changes, not an optional pass.
 **Privacy and security.** Passwords are bcrypt-hashed
 (`lib/auth/password.ts`); sessions are signed JWT cookies
 (`lib/auth/session.ts`, `jose`), requiring `AUTH_SECRET` ≥ 32 chars and
-failing closed otherwise. Health data never leaves the app for the AI layer
-unless it has been evidence-graded/redacted first (§6). Exports and account
+failing closed otherwise. With the default local provider no health data leaves the app. With an external
+provider and the user's consent, computed findings and the text they type are
+sent; stored records are not (§6). Exports and account
 deletion are scoped strictly to the authenticated user and written to
 `AuditEvent`. See `docs/SECURITY.md`.
 
