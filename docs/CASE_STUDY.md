@@ -85,7 +85,8 @@ model summarise. Simpler, better prose, and it puts a person's health record
 into a third-party API on every request.
 
 **Consequence.** Turning on an external provider does change what leaves the
-deployment: the aggregates, plus whatever the user typed, which may itself name a
+deployment: the aggregates that cover at least five records (the average of one
+reading is that reading, which the first version overlooked), plus whatever the user typed, which may itself name a
 reading or a dose. So the gate covers everything. Without consent the local
 provider answers and nothing is sent. The gate lives inside the pipeline because
 an earlier version left it to each caller, and one of them forgot.
@@ -187,7 +188,8 @@ Three problems worth talking through, and what I would change with more scale.
 
 **1. How do you stop an AI feature from leaking health data?**
 Separate the two ways it can leak. The stored record is an architecture problem:
-hand the model aggregates, so there are no raw records in reach to leak. The
+hand the model aggregates, so there are no raw records in reach to leak, and hold
+back any aggregate over so few records that it gives one away. The
 user's own words are a consent problem: a question has to be sent as written, so
 the choice is whether to send it at all, and the default is no. The interesting
 follow-up is what you give up: the assistant cannot answer questions the

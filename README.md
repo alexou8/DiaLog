@@ -29,9 +29,10 @@ run in your browser over invented evenings.
   fallbacks, preview before commit, and a reason for every rejected row.
   [`lib/import/`](lib/import) ·
   [tests](tests/integration/import-pipeline.test.ts)
-- **The AI never sees your stored records.** It gets computed findings instead.
-  Text you type reaches an outside provider only if you consent; by default
-  nothing leaves the server. [`lib/ai/pipeline.ts`](lib/ai/pipeline.ts) ·
+- **The AI never sees your stored records.** It gets computed findings instead,
+  and an outside provider only those that cover at least five records. That, and
+  the text you type, is sent only if you consent; by default nothing leaves the
+  server. [`lib/ai/pipeline.ts`](lib/ai/pipeline.ts) ·
   [tests](tests/unit/ai/assistant-consent.test.ts)
 - **Every page is checked with axe in CI**, and a
   [unit test](tests/unit/a11y-route-inventory.test.ts) fails if a new page is
@@ -82,7 +83,9 @@ no server round trip.
 ## Engineering decisions
 
 - **Two kinds of data reach the AI layer, and they are treated differently.**
-  What comes from the record arrives only as aggregates and graded findings.
+  What comes from the record arrives only as aggregates and graded findings, and
+  an average over fewer than five records is held back from an external provider:
+  the average of one reading is that reading.
   What the user types, a question or a quick-log entry, is needed word for word,
   so an external provider gets it only with that user's consent. The check sits
   inside the pipeline, where a caller cannot skip it.

@@ -47,6 +47,7 @@ import {
   safeFallbackAnswer,
 } from './guardrails';
 import { detectEmergency, emergencyAnswer } from './emergency';
+import { withholdSmallGroups } from './minimum-group';
 import { redactForProvider } from './redact';
 import { LocalProvider } from './providers/local';
 
@@ -176,7 +177,7 @@ async function runTask<T>(options: {
   return { value: lastResort(), providerId: local.id, usedFallback: true };
 }
 
-/** Consent gate plus the redaction that goes with it, for a bundle-carrying task. */
+/** Consent gate, redaction and minimum group size, for a bundle-carrying task. */
 function gateBundleTask(
   provider: AIProvider,
   bundle: EvidenceBundle,
@@ -188,7 +189,10 @@ function gateBundleTask(
   // the gate later cannot on its own put free-text bundle fields in front of
   // an external provider.
   const { bundle: redacted } = redactForProvider(bundle, gated.isExternal, externalConsent);
-  return { provider: gated, bundle: redacted };
+  return {
+    provider: gated,
+    bundle: gated.isExternal ? withholdSmallGroups(redacted) : redacted,
+  };
 }
 
 // ---------------------------------------------------------------------------

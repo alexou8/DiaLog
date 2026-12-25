@@ -227,7 +227,8 @@ export is negligible.
 
 `analyzeUser()` loads raw records; `toEvidenceBundle()` is the only function
 allowed to build the `EvidenceBundle`, which is all the AI layer sees of the
-stored record. Stored records never reach a provider — an integration test
+stored record. An external provider gets only the parts of it that cover at least
+5 records. Stored records never reach a provider — an integration test
 asserts the bundle contains nothing shaped like a list of readings. Text the user
 types into the assistant or quick log is different: it is passed word for word,
 and goes to an external provider only if that user has consented.

@@ -263,7 +263,7 @@ of the definition of done for UI changes, not an optional pass.
 (`lib/auth/password.ts`); sessions are signed JWT cookies
 (`lib/auth/session.ts`, `jose`), requiring `AUTH_SECRET` ≥ 32 chars and
 failing closed otherwise. With the default local provider no health data leaves the app. With an external
-provider and the user's consent, computed findings and the text they type are
+provider and the user's consent, computed findings that cover at least 5 records and the text they type are
 sent; stored records are not (§6). Exports and account
 deletion are scoped strictly to the authenticated user and written to
 `AuditEvent`. See `docs/SECURITY.md`.

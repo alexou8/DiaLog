@@ -3,6 +3,7 @@
 import { useActionState } from 'react';
 import type { Profile } from '@prisma/client';
 import { updatePreferencesAction, type ActionState } from '@/lib/actions/preferences';
+import { MIN_SHARED_GROUP } from '@/lib/domain/evidence';
 import { fromMgdl } from '@/lib/domain/units';
 import { Callout } from '@/components/ui';
 import { ActionForm, Checkbox, SubmitButton } from '@/components/ui/form';
@@ -65,7 +66,7 @@ export function AssistantForm({
             // meal descriptions were never sent word for word, which stopped
             // being true for consenting users: the pipeline sends the question
             // and quick-log text to the chosen provider verbatim.
-            description="With this on, the questions you type and the text you enter in quick logging are sent word for word, together with summaries of your findings such as your average reading or time in range. Individual readings are never sent. With it off, nothing leaves this server and the built-in engine answers."
+            description={`With this on, the questions you type and the text you enter in quick logging are sent word for word, together with summaries of your findings such as your average reading or time in range. A summary is sent only if it covers at least ${MIN_SHARED_GROUP} of your records, and your stored readings are not sent. With it off, nothing leaves this server and the built-in engine answers.`}
             defaultChecked={profile.externalAiConsentAt != null}
           />
           <p className="text-sm text-ink-muted">
