@@ -3,13 +3,15 @@ import Link from 'next/link';
 import { ButtonLink } from '@/components/ui';
 import { analyseDemoDays, buildGradeTimeline } from '@/lib/demo/evidence-demo';
 import { runDemoImport } from '@/lib/demo/import-demo';
+import { buildDemoTally } from '@/lib/demo/experiment-demo';
 import { EvidenceDemo } from './EvidenceDemo';
+import { ExperimentDemo } from './ExperimentDemo';
 import { ImportDemo } from './ImportDemo';
 
 export const metadata: Metadata = {
   title: 'Live demo',
   description:
-    'Change how much history DiaLog has and watch its findings go from "not enough data yet" to graded patterns. Synthetic data, no account, nothing saved.',
+    'Run a personal experiment on invented evenings and see when it can answer and when it cannot, then watch findings firm up as history grows. Synthetic data, no account, nothing saved.',
 };
 
 // Prerendered: the engine and the import pipeline run while the site is built,
@@ -30,17 +32,19 @@ export default async function DemoPage() {
     <div className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
       <header>
         <h1 className="max-w-3xl text-3xl font-bold tracking-tight sm:text-4xl">
-          Software that knows when it doesn&apos;t know
+          Does this habit work for me, and how sure can I be?
         </h1>
         <p className="dl-measure mt-4 text-lg text-ink-muted">
-          Give DiaLog three days of readings and it declines to answer. Give it two months and some
-          answers firm up, some stay hints, and one never comes. Move the control and see which.
+          DiaLog answers with an experiment on your own days, and says so when it cannot tell. Set
+          how much an evening walk really matters, and see whether the experiment finds out.
         </p>
         <p className="dl-measure mt-3 text-sm text-ink-muted">
           <strong className="font-semibold text-ink">The data is synthetic.</strong> No person
           logged it and it has no clinical meaning. Nothing you do here is saved or sent anywhere.
         </p>
       </header>
+
+      <ExperimentDemo tally={buildDemoTally()} />
 
       <EvidenceDemo timeline={timeline} />
 
@@ -69,9 +73,14 @@ export default async function DemoPage() {
         </h2>
         <ul className="dl-measure mt-4 list-disc space-y-2 pl-6 text-ink-muted">
           <li>
-            Each time you move the control, your browser runs the analytics engine the signed-in app
-            uses, over the last <em>n</em> days of the synthetic record. The grade steps were
-            computed by the same engine when this page was built.
+            The experiment&apos;s evenings are invented, with one missed reading in twenty and one
+            skipped walk in ten. The draw of the days, the test, the range and the wording are the
+            app&apos;s own code, and none of it is given the setting you chose.
+          </li>
+          <li>
+            Each time you move the days control, your browser runs the analytics engine the
+            signed-in app uses, over the last <em>n</em> days of the synthetic record. The grade
+            steps were computed by the same engine when this page was built.
           </li>
           <li>
             The import results come from the app&apos;s own file pipeline, run on the sample file

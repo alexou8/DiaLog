@@ -86,10 +86,14 @@ export function EvidenceDemo({ timeline }: { timeline: GradeTimeline }) {
   }, [days, previousDays, summary]);
 
   return (
-    <section aria-labelledby="evidence" className="mt-10">
-      <h2 id="evidence" className="sr-only">
-        What DiaLog can say, by how much history it has
+    <section aria-labelledby="evidence" className="dl-rule mt-14 pt-10">
+      <h2 id="evidence" className="text-xl font-bold sm:text-2xl">
+        Before any experiment: what your records can say
       </h2>
+      <p className="dl-measure mt-3 mb-6 text-ink-muted">
+        Give DiaLog three days of readings and it declines to answer. Give it two months and some
+        answers firm up, some stay hints, and one never comes. Move the control and see which.
+      </p>
 
       <div className="sticky top-0 z-10 [@media(max-height:32rem)]:static -mx-5 border-y border-line bg-surface px-5 py-3 sm:mx-0 sm:rounded-[var(--radius-card)] sm:border sm:px-6 sm:py-4">
         <div className="flex items-baseline justify-between gap-4">

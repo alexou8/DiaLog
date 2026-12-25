@@ -11,6 +11,29 @@ test.describe('public demo', () => {
     await expect(page.getByText('The data is synthetic.')).toBeVisible();
   });
 
+  test('an experiment comes out supported or inconclusive, and says why', async ({ page }) => {
+    await page.goto('/demo');
+    const scene = page.getByRole('region', {
+      name: /^Run an experiment on \d+ invented evenings$/,
+    });
+    const verdict = scene.getByRole('status');
+    await expect(verdict).toContainText('Supported: your glucose rose less');
+    await expect(scene.getByRole('img', { name: /pair by pair/ })).toBeVisible();
+
+    // Same evenings, a smaller effect: now the days cannot settle it.
+    await scene.getByRole('radio', { name: '1.0 mmol/L smaller rise' }).check();
+    await expect(verdict).toContainText('Inconclusive: your days varied too much');
+
+    // By keyboard, down to a plan that is too small whatever happens.
+    await scene.getByRole('radio', { name: '8', exact: true }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(verdict).toContainText('Inconclusive: too few complete pairs');
+    await expect(scene.getByText(/Four pairs can never settle it/)).toBeVisible();
+    await scene.getByRole('button', { name: 'Run it again' }).click();
+    await expect(scene.getByText('Experiment 2 of 200.')).toBeVisible();
+    await assertNoSeriousViolations(page, '/demo after running experiments');
+  });
+
   test('moving the control changes grades and explains them', async ({ page }) => {
     await page.goto('/demo');
     const evening = page.getByRole('listitem').filter({ hasText: 'Do evenings with a walk' });

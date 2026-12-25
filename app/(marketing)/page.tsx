@@ -13,6 +13,22 @@ export const metadata: Metadata = {
     'Bring your glucose readings, meals, activity and sleep together in one calm place, and see in plain language what your own data actually shows.',
 };
 
+/** The three answers an experiment can give, as lib/experiments/analysis.ts decides them. */
+const VERDICT_MEANINGS = [
+  {
+    term: 'Supported',
+    meaning: 'Your glucose rose less with the habit, by more than the luck of the draw explains.',
+  },
+  {
+    term: 'Not supported',
+    meaning: 'Your days rule out a drop as large as the plan set out to find.',
+  },
+  {
+    term: 'Inconclusive',
+    meaning: 'Your days varied too much, or too many were missed, to say either way.',
+  },
+];
+
 const WHAT_IT_DOES = [
   {
     icon: 'import' as const,
@@ -111,7 +127,37 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Slot: "Personal experiments" goes here, once /app/experiments ships. */}
+      <section aria-labelledby="experiments" className="mx-auto max-w-5xl px-5 pt-14">
+        <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div>
+            <h2 id="experiments" className="text-2xl font-bold sm:text-3xl">
+              Does this habit work for me?
+            </h2>
+            <p className="mt-4 text-ink-muted">
+              Noticing that two things go together is not the same as knowing one of them matters.
+              So DiaLog can run a small experiment on your own days. You pick an everyday habit,
+              such as a short walk after dinner. A random draw decides which days have it.
+            </p>
+            <p className="mt-3 text-ink-muted">
+              At the end you get one answer, with the range of doubt around it. There is no score
+              along the way, because a result you can watch is a result you can talk yourself into.
+            </p>
+            <div className="mt-6">
+              <ButtonLink href="/demo#experiment" variant="secondary">
+                Run one on invented data
+              </ButtonLink>
+            </div>
+          </div>
+          <dl className="divide-y divide-line border-y border-line">
+            {VERDICT_MEANINGS.map(({ term, meaning }) => (
+              <div key={term} className="py-4">
+                <dt className="text-lg font-semibold">{term}</dt>
+                <dd className="mt-1 text-ink-muted">{meaning}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
 
       <section aria-labelledby="honest" className="mx-auto max-w-5xl px-5 py-14">
         <h2 id="honest" className="text-2xl font-bold sm:text-3xl">

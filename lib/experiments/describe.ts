@@ -53,7 +53,7 @@ export function describeDesignLimit(blocks: number): string {
 }
 
 function listCounts(entries: [string, number][]): string {
-  return entries.map(([label, n]) => `${n} ${label}`).join(', ');
+  return entries.map(([label, n]) => `${label} (${n})`).join(', ');
 }
 
 export interface DayAccount {

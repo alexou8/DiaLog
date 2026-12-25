@@ -119,7 +119,17 @@ export function ChartFrame({
         <summary className="cursor-pointer text-sm font-semibold text-brand-ink">
           View this chart as a table
         </summary>
-        <div className="mt-2 max-h-80 overflow-auto rounded-[var(--radius-control)] border border-line">
+        {/* One scroller, and one the keyboard can reach. The table brings its own
+            horizontal scroller, which no key could move on a narrow screen. */}
+        <div
+          role="region"
+          aria-label={table.caption}
+          // Scrollable content has to take focus for arrow keys to move it (axe:
+          // scrollable-region-focusable), which this lint rule cannot know.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          className="mt-2 max-h-80 overflow-auto rounded-[var(--radius-control)] border border-line [&>[data-slot=table-container]]:overflow-visible"
+        >
           <Table className="text-sm">
             <TableCaption className="sr-only">{table.caption}</TableCaption>
             <TableHeader className="sticky top-0 bg-surface-sunken">
