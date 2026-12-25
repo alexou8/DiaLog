@@ -4,12 +4,13 @@
  *
  * Server-only (the pipeline needs `node:crypto` and the XLSX reader) and
  * called while /demo is prerendered, so nothing runs per request and no
- * visitor's file is ever accepted. The second pass is given the dedupe keys
- * the first pass produced, which is exactly what the database lookup returns
+ * visitor's file is ever accepted. The second pass is given what the first
+ * pass would have stored, which is exactly what the database lookup returns
  * after a real import.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { detailsOf } from '@/lib/import/dedupe';
 import { planImport, readImportFile, type PreparedImport } from '@/lib/import/pipeline';
 import { previewDetail } from '@/lib/import/preview';
 import type { NormalizedRecord } from '@/lib/import/types';
@@ -68,8 +69,10 @@ export async function runDemoImport(): Promise<DemoImport> {
     now: DEMO_END,
   });
 
-  const firstPass = planImport(read, new Set());
-  const stored = new Set(firstPass.fresh.map((entry) => entry.dedupeKey));
+  const firstPass = planImport(read, new Map());
+  const stored = new Map(
+    firstPass.fresh.map(({ dedupeKey, record }) => [dedupeKey, detailsOf(record)]),
+  );
   const secondPass = planImport(read, stored);
   const firstFresh = new Set(firstPass.fresh);
   const secondFresh = new Set(secondPass.fresh);

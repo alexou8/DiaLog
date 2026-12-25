@@ -21,6 +21,8 @@ export interface ImportSummary {
   rowsImported: number;
   /** Includes `rowsOverlapping`, and records repeated within the file. */
   rowsDuplicate: number;
+  /** Of `rowsDuplicate`: those with a detail the matching record does not have. */
+  rowsWithUnstoredDetails: number;
   /** Sleep left out because it overlaps a stored night without being identical to it. */
   rowsOverlapping: number;
   rowsRejected: number;
@@ -55,9 +57,10 @@ export interface NothingToAdd {
 
 /**
  * What to tell the person when a checked file adds nothing, or null when it
- * adds something. "Already in DiaLog" is claimed only for rows that matched a
- * stored record: a rejected row, or a value left out of a row, is not saved
- * anywhere, and saying otherwise could cost someone their only copy.
+ * adds something. "Every record is already in DiaLog" is claimed only when
+ * nothing in the file would be lost: a rejected row, a value left out of a row,
+ * or a detail the stored record does not have is not saved anywhere, and saying
+ * otherwise could cost someone their only copy.
  */
 export function nothingToAdd({
   rowsImported,
@@ -65,8 +68,11 @@ export function nothingToAdd({
   rowsRejected,
   rowsOverlapping = 0,
   rowsPartial = 0,
+  rowsWithUnstoredDetails = 0,
 }: Pick<ImportSummary, 'rowsImported' | 'rowsDuplicate' | 'rowsRejected'> &
-  Partial<Pick<ImportSummary, 'rowsOverlapping' | 'rowsPartial'>>): NothingToAdd | null {
+  Partial<
+    Pick<ImportSummary, 'rowsOverlapping' | 'rowsPartial' | 'rowsWithUnstoredDetails'>
+  >): NothingToAdd | null {
   if (rowsImported > 0) return null;
   if (rowsOverlapping > 0) {
     // Not the same record, so not "already in DiaLog": this file may hold the
@@ -78,7 +84,8 @@ export function nothingToAdd({
         'Some of the sleep in this file covers a night that is already in DiaLog, so it was left out. Keep the file until you have read the note above.',
     };
   }
-  if (rowsDuplicate > 0 && rowsRejected === 0 && rowsPartial === 0) {
+  const lost = rowsRejected + rowsPartial + rowsWithUnstoredDetails;
+  if (rowsDuplicate > 0 && lost === 0) {
     return {
       tone: 'info',
       title: 'Nothing new to add',
@@ -98,9 +105,14 @@ export function nothingToAdd({
       title: 'Nothing new to add',
       message: [
         `${stored} already in DiaLog.`,
+        ...(rowsWithUnstoredDetails > 0
+          ? [
+              `${rowsWithUnstoredDetails} of them ${rowsWithUnstoredDetails === 1 ? 'has a detail' : 'have details'} in this file that the stored record does not, and that is not saved.`,
+            ]
+          : []),
         ...(rowsRejected > 0 ? [`${rejected} could not be read and will not be saved.`] : []),
         ...(rowsPartial > 0 ? [partial] : []),
-        'The list above gives the reason for each.',
+        'See the details above.',
       ].join(' '),
     };
   }
@@ -169,24 +181,12 @@ function inFileOverlapNote(count: number): string {
   return `${what} in the same file. You can only sleep once at a time, so the longer record was kept and the other left out.`;
 }
 
-/**
- * The summary after saving. Another import may have stored some of the same
- * records since the file was checked, so the counts are of what was written.
- */
-export function summaryAfterSaving(
-  planned: ImportSummary,
-  saved: { imported: number; overlapping: number },
-): ImportSummary {
-  return {
-    ...planned,
-    rowsImported: saved.imported,
-    rowsDuplicate: planned.rowsDuplicate + (planned.rowsImported - saved.imported),
-    rowsOverlapping: planned.rowsOverlapping + saved.overlapping,
-    warnings:
-      saved.overlapping > 0
-        ? [...planned.warnings, overlapNote(saved.overlapping)]
-        : planned.warnings,
-  };
+function unstoredDetailsNote(count: number): string {
+  const what =
+    count === 1
+      ? '1 record in this file matches one that is already in DiaLog or earlier in the file, but has details that one does not'
+      : `${count} records in this file match ones that are already in DiaLog or earlier in the file, but have details those do not`;
+  return `${what}, such as a pulse or an amount of carbs. DiaLog never changes a stored record, so ${count === 1 ? 'it was' : 'they were'} left out. To use this file's version instead, delete the stored entry, then import this file again.`;
 }
 
 /**
@@ -196,10 +196,12 @@ export function summaryAfterSaving(
 export function buildImportSummary(parseResult: ParseResult, dedupe: DedupeResult): ImportSummary {
   const overlapping = dedupe.overlapping ?? 0;
   const overlappingInFile = dedupe.overlappingInFile ?? 0;
+  const unstoredDetails = dedupe.withUnstoredDetails ?? 0;
   return {
     rowsTotal: parseResult.rowsTotal,
     rowsImported: dedupe.fresh.length,
     rowsDuplicate: dedupe.duplicates.length,
+    rowsWithUnstoredDetails: unstoredDetails,
     rowsOverlapping: overlapping,
     rowsRejected: countRows(parseResult.issues.filter((issue) => !issue.partial)),
     rowsPartial: countRows(parseResult.issues.filter((issue) => issue.partial)),
@@ -208,6 +210,7 @@ export function buildImportSummary(parseResult: ParseResult, dedupe: DedupeResul
       ...parseResult.warnings,
       ...(overlapping > 0 ? [overlapNote(overlapping)] : []),
       ...(overlappingInFile > 0 ? [inFileOverlapNote(overlappingInFile)] : []),
+      ...(unstoredDetails > 0 ? [unstoredDetailsNote(unstoredDetails)] : []),
     ],
     issueGroups: groupIssues(parseResult.issues),
   };

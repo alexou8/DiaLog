@@ -23,6 +23,60 @@ export interface DedupeResult {
   overlapping?: number;
   /** How many of `duplicates` are sleep that overlaps a longer sleep in the same file. */
   overlappingInFile?: number;
+  /** How many of `duplicates` hold a detail the record they match does not. */
+  withUnstoredDetails?: number;
+}
+
+/**
+ * What a record carries besides the fields its key is made of. Two records
+ * with one key are the same event, but the second can still know more about it:
+ * a blood pressure typed in without the pulse, then imported with it.
+ */
+export const DETAIL_FIELDS = {
+  glucose: ['note'],
+  meal: ['mealType', 'carbsG', 'proteinG', 'fatG', 'fiberG', 'calories'],
+  medication: ['dose'],
+  exercise: ['intensity', 'distanceKm', 'steps'],
+  sleep: ['quality'],
+  weight: [],
+  bloodPressure: ['pulse'],
+  note: [],
+} as const satisfies Record<NormalizedRecord['kind'], readonly string[]>;
+
+export type RecordDetails = Readonly<Record<string, unknown>>;
+
+/** The details present in a record, under the names their columns have. */
+export function detailsOf(record: NormalizedRecord): RecordDetails {
+  const fields = record as unknown as RecordDetails;
+  return Object.fromEntries(
+    DETAIL_FIELDS[record.kind].flatMap((name) => {
+      const value = fields[name];
+      // OTHER is what an importer says when the file does not name the meal.
+      const absent = value === undefined || value === null || value === '' || value === 'OTHER';
+      return absent ? [] : [[name, value]];
+    }),
+  );
+}
+
+function hasUnstoredDetails(record: NormalizedRecord, stored: RecordDetails): boolean {
+  return Object.entries(detailsOf(record)).some(([name, value]) => stored[name] !== value);
+}
+
+/**
+ * Counts the duplicates that would lose something by being skipped. `stored`
+ * holds the details of saved records by key; a record repeated within the file
+ * is compared with the one that is kept.
+ */
+export function countUnstoredDetails(
+  { fresh, duplicates }: DedupeResult,
+  stored: ReadonlyMap<string, RecordDetails>,
+): number {
+  const known = new Map(stored);
+  for (const { record, dedupeKey } of fresh) known.set(dedupeKey, detailsOf(record));
+  return duplicates.filter(({ record, dedupeKey }) => {
+    const match = known.get(dedupeKey);
+    return match !== undefined && hasUnstoredDetails(record, match);
+  }).length;
 }
 
 /** When a stored sleep started and ended. */

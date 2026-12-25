@@ -167,6 +167,13 @@ describe('nothingToAdd', () => {
     expect(partial?.message).toMatch(/1 row .* value .* not saved/i);
   });
 
+  it('mentions details a stored record does not have', () => {
+    const extra = nothingToAdd({ ...counts(0, 2, 0), rowsWithUnstoredDetails: 1 });
+    expect(extra?.tone).toBe('notice');
+    expect(extra?.message).not.toMatch(/every record/i);
+    expect(extra?.message).toMatch(/1 of them has a detail .* not saved/i);
+  });
+
   it('says when a file holds no records at all', () => {
     const empty = nothingToAdd(counts(0, 0, 0));
     expect(empty?.message).toMatch(/no records/i);

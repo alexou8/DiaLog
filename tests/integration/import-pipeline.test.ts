@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   commitImport,
   ImportError,
@@ -435,7 +435,13 @@ describe('undoImport', () => {
     const night = (end: string) =>
       Buffer.from(
         JSON.stringify([
-          { type: 'sleep', timestamp: '2026-01-10T23:00:00Z', endedAt: end, durationMin: 1 },
+          {
+            type: 'sleep',
+            timestamp: '2026-01-10T23:00:00Z',
+            endedAt: end,
+            // Different lengths, so different keys: the database alone would keep both.
+            durationMin: (Date.parse(end) - Date.parse('2026-01-10T23:00:00Z')) / 60_000,
+          },
         ]),
       );
     for (let round = 0; round < 5; round++) {
@@ -469,6 +475,111 @@ describe('undoImport', () => {
     }
   });
 
+  it('cannot be undone part-way through, so nothing is left without its import', async () => {
+    const { user } = await newUser('import-undo-race');
+    const bytes = new Uint8Array(
+      Buffer.from(
+        JSON.stringify([
+          { type: 'glucose', timestamp: '2026-01-10T08:00:00Z', value: 120, unit: 'mg/dL' },
+          {
+            type: 'sleep',
+            timestamp: '2026-01-10T23:00:00Z',
+            endedAt: '2026-01-11T07:00:00Z',
+            durationMin: 480,
+          },
+        ]),
+      ),
+    ).buffer;
+    const file = {
+      userId: user.id,
+      filename: 'race.json',
+      mimeType: 'application/json',
+      bytes,
+      timezone: 'UTC',
+    };
+    const prepared = await prepareImport(file);
+    expect(prepared.summary.rowsImported).toBe(2);
+
+    // Hold the person's import lock, so the import stops part-way.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE`;
+      locked();
+      await held;
+    });
+    await isLocked;
+    const saving = commitImport({ ...file, byteSize: bytes.byteLength, prepared });
+    try {
+      await vi.waitFor(async () => {
+        const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        expect(Number(row!.waiting)).toBeGreaterThan(0);
+      }, 5_000);
+      expect(await prisma.importBatch.findMany({ where: { userId: user.id } })).toEqual([]);
+    } finally {
+      release();
+    }
+    await holder;
+    const { batchId } = await saving;
+
+    // Two undos at once: one removes everything, the other finds nothing.
+    const removed = await Promise.all([undoImport(user.id, batchId), undoImport(user.id, batchId)]);
+    expect(removed.sort()).toEqual([0, 2]);
+    expect(await prisma.glucoseReading.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.sleepSession.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('chooses again within the file when another import has taken the longer night', async () => {
+    const { user } = await newUser('import-reselect');
+    const prepare = async (filename: string, spans: [string, string][]) => {
+      const bytes = new Uint8Array(
+        Buffer.from(
+          JSON.stringify(
+            spans.map(([timestamp, endedAt]) => ({
+              type: 'sleep',
+              timestamp,
+              endedAt,
+              durationMin: (Date.parse(endedAt) - Date.parse(timestamp)) / 60_000,
+            })),
+          ),
+        ),
+      ).buffer;
+      const file = {
+        userId: user.id,
+        filename,
+        mimeType: 'application/json',
+        bytes,
+        timezone: 'UTC',
+      };
+      return { ...file, byteSize: bytes.byteLength, prepared: await prepareImport(file) };
+    };
+    const first = await prepare('two.json', [
+      ['2026-01-10T22:00:00Z', '2026-01-11T06:00:00Z'],
+      ['2026-01-11T04:00:00Z', '2026-01-11T07:00:00Z'],
+    ]);
+    expect(first.prepared.summary).toMatchObject({ rowsImported: 1, rowsOverlapping: 0 });
+    await commitImport(
+      await prepare('other.json', [['2026-01-10T22:00:00Z', '2026-01-11T03:00:00Z']]),
+    );
+
+    const { imported, summary } = await commitImport(first);
+    expect(imported).toBe(1);
+    expect(summary).toMatchObject({ rowsImported: 1, rowsDuplicate: 1, rowsOverlapping: 1 });
+    expect(summary.warnings.join(' ')).not.toMatch(/longer/);
+    const stored = await prisma.sleepSession.findMany({
+      where: { userId: user.id },
+      orderBy: { takenAt: 'asc' },
+    });
+    expect(stored.map((s) => s.endedAt.toISOString())).toEqual([
+      '2026-01-11T03:00:00.000Z',
+      '2026-01-11T07:00:00.000Z',
+    ]);
+  });
+
   it('stores Omron blood pressure as blood pressure, once, and undoes it', async () => {
     const { user: owner } = await newUser('import-omron');
     const { user: other } = await newUser('import-omron-other');
@@ -495,6 +606,10 @@ describe('undoImport', () => {
     const prepared = await prepareImport({ userId: owner.id, ...file });
     expect(prepared.connectorId).toBe('omron');
     expect(prepared.summary).toMatchObject({ rowsImported: 1, rowsDuplicate: 1, rowsRejected: 0 });
+    // The stored reading has no pulse and the file does, so it is not "already
+    // in DiaLog" in full.
+    expect(prepared.summary.rowsWithUnstoredDetails).toBe(1);
+    expect(prepared.summary.warnings.join(' ')).toMatch(/such as a pulse/);
 
     const { batchId, imported } = await commitImport({
       userId: owner.id,

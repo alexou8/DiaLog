@@ -9,10 +9,12 @@
 import { isValidTimeZone } from '@/lib/domain/time';
 import { detectConnector } from './connectors/registry';
 import {
+  countUnstoredDetails,
   dedupeKeyedRecords,
   keyRecord,
   setAsideOverlappingSleep,
   type KeyedRecord,
+  type RecordDetails,
   type SleepSpan,
 } from './dedupe';
 import { ImportLimitError, MAX_IMPORT_BYTES, fileTooLargeMessage } from './limits';
@@ -28,6 +30,8 @@ export interface PreparedImport {
   fresh: KeyedRecord[];
   /** A handful of records shown to the user as a preview before committing. */
   preview: NormalizedRecord[];
+  /** The file itself, so that saving can compare it with the records of that moment. */
+  read: ReadImport;
 }
 
 export class ImportError extends Error {}
@@ -96,22 +100,27 @@ export async function readImportFile(params: {
   };
 }
 
-/** Split a read file into new records and ones already stored. */
+/**
+ * Split a read file into new records and ones already stored. `stored` has the
+ * details of each saved record that matches one in the file, by its key.
+ */
 export function planImport(
   read: ReadImport,
-  existingKeys: ReadonlySet<string>,
+  stored: ReadonlyMap<string, RecordDetails>,
   storedSleep: readonly SleepSpan[] = [],
 ): PreparedImport {
-  const dedupe = setAsideOverlappingSleep(
-    dedupeKeyedRecords(read.keyed, existingKeys),
-    storedSleep,
-  );
+  const byKey = dedupeKeyedRecords(read.keyed, stored.keys());
+  const dedupe = {
+    ...setAsideOverlappingSleep(byKey, storedSleep),
+    withUnstoredDetails: countUnstoredDetails(byKey, stored),
+  };
   return {
     connectorId: read.connectorId,
     connectorName: read.connectorName,
     summary: buildImportSummary(read.parseResult, dedupe),
     fresh: dedupe.fresh,
     preview: dedupe.fresh.slice(0, 5).map((entry) => entry.record),
+    read,
   };
 }
 

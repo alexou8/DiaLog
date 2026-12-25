@@ -8,9 +8,19 @@
  */
 import type { DataSource, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
-import { setAsideOverlappingSleep, type KeyedRecord, type SleepSpan } from '@/lib/import/dedupe';
-import { planImport, readImportFile, type PreparedImport } from '@/lib/import/pipeline';
-import { summaryAfterSaving, type ImportSummary } from '@/lib/import/summary';
+import {
+  DETAIL_FIELDS,
+  type KeyedRecord,
+  type RecordDetails,
+  type SleepSpan,
+} from '@/lib/import/dedupe';
+import {
+  planImport,
+  readImportFile,
+  type PreparedImport,
+  type ReadImport,
+} from '@/lib/import/pipeline';
+import type { ImportSummary } from '@/lib/import/summary';
 import type { NormalizedRecord } from '@/lib/import/types';
 
 export { ImportError, type PreparedImport } from '@/lib/import/pipeline';
@@ -23,19 +33,24 @@ export async function prepareImport(params: {
   bytes: ArrayBuffer;
   timezone: string;
 }): Promise<PreparedImport> {
-  const read = await readImportFile(params);
-  const [keys, sleep] = await Promise.all([
-    existingKeysFor(params.userId, read.keyed),
-    storedSleepDuring(params.userId, read.keyed),
-  ]);
-  return planImport(read, keys, sleep);
+  return plan(params.userId, await readImportFile(params), prisma);
+}
+
+/** Compares a read file with what the person has stored right now. */
+async function plan(
+  userId: string,
+  read: ReadImport,
+  db: Prisma.TransactionClient,
+): Promise<PreparedImport> {
+  const stored = await storedMatches(userId, read.keyed, db);
+  return planImport(read, stored, await storedSleepDuring(userId, read.keyed, db));
 }
 
 /** Stored sleep that could overlap any in the file, however either was entered. */
 async function storedSleepDuring(
   userId: string,
   keyed: readonly KeyedRecord[],
-  db: Prisma.TransactionClient = prisma,
+  db: Prisma.TransactionClient,
 ): Promise<SleepSpan[]> {
   let from = Infinity;
   let to = -Infinity;
@@ -55,7 +70,8 @@ async function storedSleepDuring(
 const DEDUPE_LOOKUP_CHUNK = 1_000;
 
 /**
- * Look up which of these records the user already has.
+ * Look up which of these records the user already has, with the details their
+ * key does not cover.
  *
  * Only the keys present in the file are queried (`dedupeKey IN (...)`, in
  * chunks, against the `@@unique([userId, dedupeKey])` index). This used to
@@ -64,10 +80,11 @@ const DEDUPE_LOOKUP_CHUNK = 1_000;
  * `createMany({ skipDuplicates })` at commit remains the backstop for a key
  * written concurrently after this lookup.
  */
-async function existingKeysFor(
+async function storedMatches(
   userId: string,
   keyed: readonly KeyedRecord[],
-): Promise<Set<string>> {
+  db: Prisma.TransactionClient,
+): Promise<Map<string, RecordDetails>> {
   const keysByKind = new Map<NormalizedRecord['kind'], Set<string>>();
   for (const { record, dedupeKey } of keyed) {
     let set = keysByKind.get(record.kind);
@@ -78,47 +95,71 @@ async function existingKeysFor(
     set.add(dedupeKey);
   }
 
-  const existing = new Set<string>();
+  const stored = new Map<string, RecordDetails>();
   for (const [kind, keys] of keysByKind) {
     const all = [...keys];
     for (let i = 0; i < all.length; i += DEDUPE_LOOKUP_CHUNK) {
-      const rows = await findExistingKeys(kind, userId, all.slice(i, i + DEDUPE_LOOKUP_CHUNK));
-      for (const row of rows) existing.add(row.dedupeKey);
+      const chunk = all.slice(i, i + DEDUPE_LOOKUP_CHUNK);
+      for (const { dedupeKey, ...details } of await findStored(kind, userId, chunk, db)) {
+        stored.set(dedupeKey, details);
+      }
     }
   }
-  return existing;
+  return stored;
 }
 
-function findExistingKeys(
+function findStored(
   kind: NormalizedRecord['kind'],
   userId: string,
   keys: string[],
-): Promise<{ dedupeKey: string }[]> {
-  const args = { where: { userId, dedupeKey: { in: keys } }, select: { dedupeKey: true } } as const;
+  db: Prisma.TransactionClient,
+): Promise<({ dedupeKey: string } & RecordDetails)[]> {
+  const where = { userId, dedupeKey: { in: keys } };
+  const columns = <K extends NormalizedRecord['kind']>(of: K) =>
+    ({
+      dedupeKey: true,
+      ...Object.fromEntries(DETAIL_FIELDS[of].map((name) => [name, true])),
+    }) as { dedupeKey: true } & Record<(typeof DETAIL_FIELDS)[K][number], true>;
   switch (kind) {
     case 'glucose':
-      return prisma.glucoseReading.findMany(args);
+      return db.glucoseReading.findMany({ where, select: columns('glucose') });
     case 'meal':
-      return prisma.meal.findMany(args);
+      return db.meal.findMany({ where, select: columns('meal') });
     case 'medication':
-      return prisma.medicationEvent.findMany(args);
+      return db.medicationEvent.findMany({ where, select: columns('medication') });
     case 'exercise':
-      return prisma.exerciseSession.findMany(args);
+      return db.exerciseSession.findMany({ where, select: columns('exercise') });
     case 'sleep':
-      return prisma.sleepSession.findMany(args);
+      return db.sleepSession.findMany({ where, select: columns('sleep') });
     case 'weight':
-      return prisma.weightMeasurement.findMany(args);
+      return db.weightMeasurement.findMany({ where, select: columns('weight') });
     case 'bloodPressure':
-      return prisma.bloodPressureMeasurement.findMany(args);
+      return db.bloodPressureMeasurement.findMany({ where, select: columns('bloodPressure') });
     case 'note':
-      return prisma.noteEntry.findMany(args);
+      return db.noteEntry.findMany({ where, select: columns('note') });
   }
 }
 
 /** Long enough for years of CGM readings, whose inserts are the slow part. */
 const COMMIT_TIMEOUT_MS = 120_000;
 
-/** Write a prepared import, recording the batch so it can be traced or undone. */
+/**
+ * One import or undo at a time per person. Without it, two imports compared
+ * with the same history would both store a night, because Postgres has no
+ * unique key for "overlaps". Rows that only refer to the user are not held up.
+ */
+async function lockImports(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+}
+
+/**
+ * Write a prepared import, recording the batch so it can be traced or undone.
+ *
+ * The file is compared with the stored records again under the lock, and that
+ * comparison is what is saved and reported: the one the person was shown may be
+ * out of date. The batch is created in the same transaction as its records, so
+ * it can never be seen, or undone, without them.
+ */
 export async function commitImport(params: {
   userId: string;
   filename: string;
@@ -126,10 +167,23 @@ export async function commitImport(params: {
   byteSize: number;
   prepared: PreparedImport;
 }): Promise<{ batchId: string; imported: number; summary: ImportSummary }> {
-  const { prepared } = params;
+  return prisma.$transaction(
+    async (tx) => {
+      await lockImports(tx, params.userId);
+      return save(tx, params, await plan(params.userId, params.prepared.read, tx));
+    },
+    { maxWait: 10_000, timeout: COMMIT_TIMEOUT_MS },
+  );
+}
+
+async function save(
+  tx: Prisma.TransactionClient,
+  params: { userId: string; filename: string; mimeType: string; byteSize: number },
+  prepared: PreparedImport,
+): Promise<{ batchId: string; imported: number; summary: ImportSummary }> {
   const source: DataSource = 'IMPORT';
 
-  const batch = await prisma.importBatch.create({
+  const batch = await tx.importBatch.create({
     data: {
       userId: params.userId,
       connectorId: prepared.connectorId,
@@ -253,54 +307,35 @@ export async function commitImport(params: {
     }
   }
 
-  return prisma.$transaction(
-    async (tx) => {
-      // Overlap has no unique key for Postgres to enforce, so two imports
-      // checked against the same history would both store the night. Imports
-      // with sleep in them take turns per person, and look again once it is
-      // their turn. Rows that only refer to the user are not held up.
-      let sleepToAdd = sleep;
-      if (sleep.length > 0) {
-        await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${params.userId} FOR NO KEY UPDATE`;
-        const { fresh } = setAsideOverlappingSleep(
-          { fresh: prepared.fresh, duplicates: [] },
-          await storedSleepDuring(params.userId, prepared.fresh, tx),
-        );
-        const kept = new Set(fresh.map((entry) => entry.dedupeKey));
-        sleepToAdd = sleep.filter((row) => kept.has(row.dedupeKey));
-      }
+  // `skipDuplicates` covers a record typed in by hand since the comparison
+  // above, which must not fail the whole batch.
+  const results = [
+    await tx.glucoseReading.createMany({ data: glucose, skipDuplicates: true }),
+    await tx.meal.createMany({ data: meals, skipDuplicates: true }),
+    await tx.medicationEvent.createMany({ data: medications, skipDuplicates: true }),
+    await tx.exerciseSession.createMany({ data: exercise, skipDuplicates: true }),
+    await tx.sleepSession.createMany({ data: sleep, skipDuplicates: true }),
+    await tx.weightMeasurement.createMany({ data: weight, skipDuplicates: true }),
+    await tx.bloodPressureMeasurement.createMany({ data: bloodPressure, skipDuplicates: true }),
+    await tx.noteEntry.createMany({ data: notes, skipDuplicates: true }),
+  ];
+  const imported = results.reduce((total, result) => total + result.count, 0);
+  const summary: ImportSummary = {
+    ...prepared.summary,
+    rowsImported: imported,
+    rowsDuplicate: prepared.summary.rowsDuplicate + (prepared.fresh.length - imported),
+  };
 
-      // `skipDuplicates` is belt-and-braces: the dedupe pass above should
-      // already have removed anything the user has, but a concurrent import
-      // must not fail the whole batch.
-      const results = [
-        await tx.glucoseReading.createMany({ data: glucose, skipDuplicates: true }),
-        await tx.meal.createMany({ data: meals, skipDuplicates: true }),
-        await tx.medicationEvent.createMany({ data: medications, skipDuplicates: true }),
-        await tx.exerciseSession.createMany({ data: exercise, skipDuplicates: true }),
-        await tx.sleepSession.createMany({ data: sleepToAdd, skipDuplicates: true }),
-        await tx.weightMeasurement.createMany({ data: weight, skipDuplicates: true }),
-        await tx.bloodPressureMeasurement.createMany({ data: bloodPressure, skipDuplicates: true }),
-        await tx.noteEntry.createMany({ data: notes, skipDuplicates: true }),
-      ];
-      const summary = summaryAfterSaving(prepared.summary, {
-        imported: results.reduce((total, result) => total + result.count, 0),
-        overlapping: sleep.length - sleepToAdd.length,
-      });
-
-      await tx.importBatch.update({
-        where: { id: batch.id },
-        data: {
-          status: 'COMPLETED',
-          rowsImported: summary.rowsImported,
-          rowsDuplicate: summary.rowsDuplicate,
-          finishedAt: new Date(),
-        },
-      });
-      return { batchId: batch.id, imported: summary.rowsImported, summary };
+  await tx.importBatch.update({
+    where: { id: batch.id },
+    data: {
+      status: 'COMPLETED',
+      rowsImported: summary.rowsImported,
+      rowsDuplicate: summary.rowsDuplicate,
+      finishedAt: new Date(),
     },
-    { maxWait: 10_000, timeout: COMMIT_TIMEOUT_MS },
-  );
+  });
+  return { batchId: batch.id, imported, summary };
 }
 
 /**
@@ -311,23 +346,29 @@ export async function commitImport(params: {
  * what the interface promises the user.
  */
 export async function undoImport(userId: string, batchId: string): Promise<number> {
-  const batch = await prisma.importBatch.findFirst({
-    where: { id: batchId, userId },
-    select: { id: true },
-  });
-  if (!batch) return 0;
+  return prisma.$transaction(
+    async (tx) => {
+      await lockImports(tx, userId);
+      const batch = await tx.importBatch.findFirst({
+        where: { id: batchId, userId },
+        select: { id: true },
+      });
+      if (!batch) return 0;
 
-  const where = { userId, importBatchId: batch.id };
-  const results = await prisma.$transaction([
-    prisma.glucoseReading.deleteMany({ where }),
-    prisma.meal.deleteMany({ where }),
-    prisma.medicationEvent.deleteMany({ where }),
-    prisma.exerciseSession.deleteMany({ where }),
-    prisma.sleepSession.deleteMany({ where }),
-    prisma.weightMeasurement.deleteMany({ where }),
-    prisma.bloodPressureMeasurement.deleteMany({ where }),
-    prisma.noteEntry.deleteMany({ where }),
-  ]);
-  await prisma.importBatch.delete({ where: { id: batch.id } });
-  return results.reduce((total, result) => total + result.count, 0);
+      const where = { userId, importBatchId: batch.id };
+      const results = [
+        await tx.glucoseReading.deleteMany({ where }),
+        await tx.meal.deleteMany({ where }),
+        await tx.medicationEvent.deleteMany({ where }),
+        await tx.exerciseSession.deleteMany({ where }),
+        await tx.sleepSession.deleteMany({ where }),
+        await tx.weightMeasurement.deleteMany({ where }),
+        await tx.bloodPressureMeasurement.deleteMany({ where }),
+        await tx.noteEntry.deleteMany({ where }),
+      ];
+      await tx.importBatch.delete({ where: { id: batch.id } });
+      return results.reduce((total, result) => total + result.count, 0);
+    },
+    { maxWait: 10_000, timeout: COMMIT_TIMEOUT_MS },
+  );
 }
