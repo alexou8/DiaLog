@@ -111,6 +111,8 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* Slot: "Personal experiments" goes here, once /app/experiments ships. */}
+
       <section aria-labelledby="honest" className="mx-auto max-w-5xl px-5 py-14">
         <h2 id="honest" className="text-2xl font-bold sm:text-3xl">
           What DiaLog will never do

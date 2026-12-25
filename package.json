@@ -24,6 +24,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "screenshots": "node scripts/screenshots.mjs",
+    "demo:gif": "node scripts/demo-gif.mjs",
     "audit": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
