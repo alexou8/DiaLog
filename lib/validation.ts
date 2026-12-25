@@ -6,6 +6,8 @@
  * written for the person reading them, not for the developer.
  */
 import { z } from 'zod';
+import { BLOCK_OPTIONS, type BlockCount } from '@/lib/experiments/design';
+import { HABIT_IDS } from '@/lib/experiments/habits';
 
 export const emailSchema = z
   .string()
@@ -281,4 +283,25 @@ export const symptomEntrySchema = z.object({
   symptom: z.string().trim().min(1, 'Please say what you noticed.').max(120),
   severity: z.coerce.number().int().min(1).max(5).optional().nullable(),
   note: z.string().trim().max(500).optional().or(z.literal('')),
+});
+
+/** Block counts arrive as strings from a radio group; only the offered sizes are valid. */
+export const createExperimentSchema = z.object({
+  habitId: z.enum(HABIT_IDS, { message: 'Please choose what to try.' }),
+  blocks: z.coerce
+    .number({ message: 'Please choose how long to run it.' })
+    .refine((n): n is BlockCount => (BLOCK_OPTIONS as readonly number[]).includes(n), {
+      message: 'Please choose how long to run it.',
+    }),
+  careTeam: z.literal('yes', { message: 'Please confirm this before starting.' }),
+});
+
+const recordIdSchema = z.string().min(1).max(64);
+
+export const experimentIdSchema = z.object({ experimentId: recordIdSchema });
+
+export const experimentAdherenceSchema = z.object({
+  experimentId: recordIdSchema,
+  dayKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Please choose a day from the plan.'),
+  adherence: z.enum(['FOLLOWED', 'NOT_FOLLOWED'], { message: 'Please choose yes or no.' }),
 });

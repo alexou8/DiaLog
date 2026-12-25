@@ -13,6 +13,7 @@ import { buildInsights, type InsightCard } from '@/lib/analytics/insights';
 import type { AnalyticsInput } from '@/lib/analytics/types';
 import type { EvidenceBundle } from '@/lib/ai/types';
 import { loadAnalyticsWindow } from '@/lib/db/health-records';
+import { withheldForExperiment } from './experiment-service';
 import { fromMgdl, unitLabel } from '@/lib/domain/units';
 import { daysAgo } from '@/lib/domain/time';
 
@@ -71,7 +72,10 @@ async function computeAnalysis(
   profile: Profile,
   window: AnalyticsWindow,
 ): Promise<{ result: AnalyticsResult; input: AnalyticsInput }> {
-  const data = await loadAnalyticsWindow({ userId, from: window.from, to: window.to });
+  const [data, withheld] = await Promise.all([
+    loadAnalyticsWindow({ userId, from: window.from, to: window.to }),
+    withheldForExperiment(userId),
+  ]);
 
   const input: AnalyticsInput = {
     glucose: data.glucose.map((g) => ({
@@ -114,6 +118,7 @@ async function computeAnalysis(
     targetRange: { lowMgdl: profile.targetLowMgdl, highMgdl: profile.targetHighMgdl },
     periodStart: window.from,
     periodEnd: window.to,
+    withheld,
   };
 
   return { result: runAnalytics(input), input };

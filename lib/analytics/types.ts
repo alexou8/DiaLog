@@ -72,4 +72,18 @@ export interface AnalyticsInput {
   targetRange: TargetRange;
   periodStart: Date;
   periodEnd: Date;
+  /** Results to hold back for now, and what to say instead. */
+  withheld?: WithheldAnalyses;
+}
+
+/**
+ * Analyses that would give away a personal experiment while it is running. The
+ * comparison of active and inactive evenings is, in effect, the running score
+ * of a walk-after-dinner experiment.
+ */
+export interface WithheldAnalyses {
+  findingKinds: readonly string[];
+  /** Factor names to leave out of the ranking (lib/analytics/ml/importance.ts). */
+  factors: readonly string[];
+  reason: string;
 }

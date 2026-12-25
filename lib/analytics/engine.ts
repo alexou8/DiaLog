@@ -71,11 +71,25 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
     input.periodStart,
     input.periodEnd,
   );
-  const findings = runAssociations(input);
+  const withheld = input.withheld;
+  const findings = runAssociations(input).filter((f) => !withheld?.findingKinds.includes(f.kind));
   const anomalies = detectAnomalies(input.glucose, { timezone: input.timezone });
   const trend = detectTrend(input);
   const dayPatterns = clusterDayPatterns(input);
-  const { result: featureImportance, reason: importanceReason } = analyzeFeatureImportance(input);
+  const ranking = analyzeFeatureImportance(input);
+  let featureImportance = ranking.result;
+  let importanceReason = ranking.reason;
+  if (featureImportance && withheld && withheld.factors.length > 0) {
+    const shown = featureImportance.coefficients.filter(
+      (c) => !withheld.factors.includes(c.feature),
+    );
+    if (shown.length === 0) {
+      featureImportance = null;
+      importanceReason = withheld.reason;
+    } else {
+      featureImportance = { ...featureImportance, coefficients: shown };
+    }
+  }
 
   const skippedAnalyses: SkippedAnalysis[] = [];
 
@@ -103,7 +117,9 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
 
   const foundKinds = new Set(findings.map((f) => f.kind));
   for (const kind of ASSOCIATION_KINDS) {
-    if (!foundKinds.has(kind)) {
+    if (withheld?.findingKinds.includes(kind)) {
+      skippedAnalyses.push({ analysis: `association:${kind}`, reason: withheld.reason });
+    } else if (!foundKinds.has(kind)) {
       skippedAnalyses.push({
         analysis: `association:${kind}`,
         reason: `Not enough paired data (both groups need at least a few comparable days/meals) to compare for "${kind}".`,

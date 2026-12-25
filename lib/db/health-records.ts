@@ -254,6 +254,7 @@ export async function deleteAllHealthData(userId: string) {
     conversations,
     importBatches,
     insights,
+    experiments,
     devices,
   ] = await prisma.$transaction([
     // The eleven record tables. FoodItem cascades from Meal.
@@ -278,6 +279,9 @@ export async function deleteAllHealthData(userId: string) {
     // readings ("your post-dinner readings run higher..."). Nothing writes the
     // table today, which is exactly when a gap like this gets missed.
     prisma.insight.deleteMany({ where }),
+    // An experiment holds what the person set out to test, which days they
+    // kept to it, and the measured glucose change on each. Its days cascade.
+    prisma.experiment.deleteMany({ where }),
     // A Device row names the meter or CGM the person uses (label, vendor,
     // model), which itself says something about their condition and treatment.
     // Readings and batches point at it with ON DELETE SET NULL, and both are
@@ -299,6 +303,7 @@ export async function deleteAllHealthData(userId: string) {
     conversations: conversations.count,
     importBatches: importBatches.count,
     insights: insights.count,
+    experiments: experiments.count,
     devices: devices.count,
   };
 }

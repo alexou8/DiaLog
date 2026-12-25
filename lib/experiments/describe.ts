@@ -1,0 +1,181 @@
+/**
+ * Plain-language wording for plans, days and results.
+ *
+ * Every sentence an experiment shows is built here from fixed templates, and
+ * tests/unit/experiments/wording.test.ts runs all of them through the same
+ * medical-safety filter the assistant's answers pass (lib/ai/guardrails.ts).
+ * Results also pass it at run time, because they contain computed values.
+ * The wording says what the days showed. It never says what to do about it.
+ */
+import type { GlucoseUnit } from '@prisma/client';
+import { checkTextsSafety } from '@/lib/ai/guardrails';
+import { formatChange, formatDelta } from '@/lib/analytics/format';
+import type { DayResult, DayStatus, ExperimentAnalysis, Verdict } from './analysis';
+import { canAnswer, MIN_BLOCKS_TO_ANSWER, requiredBlocks, smallestPValue } from './design';
+import type { Habit } from './habits';
+
+export const VERDICT_LABELS: Record<Verdict, string> = {
+  supported: 'Supported',
+  'not-supported': 'Not supported',
+  inconclusive: 'Inconclusive',
+};
+
+export const DAY_STATUS_LABELS: Record<DayStatus, string> = {
+  usable: 'Measured',
+  'no-meal': 'Meal not logged',
+  'no-reading-before': 'No reading in the 30 minutes before eating',
+  'no-reading-after': 'No reading 1 to 3 hours after eating',
+  'recent-earlier-meal': 'Another meal in the hour before',
+  'next-meal-too-soon': 'Another meal before the first reading afterwards',
+  pending: 'Waiting for the day to finish',
+  'not-reached': 'Not reached',
+};
+
+/** 0.0078125 -> "0.008", 0.125 -> "0.125", 0.03125 -> "0.031". */
+export function formatP(p: number): string {
+  if (p >= 0.9995) return '1';
+  if (p < 0.001) return 'less than 0.001';
+  return p.toFixed(3);
+}
+
+/** What a design of this size can and cannot show, before anyone commits to it. */
+export function describeDesignLimit(blocks: number): string {
+  const p = formatP(smallestPValue(blocks));
+  if (!canAnswer(blocks)) {
+    return `Too small to answer. Even if every pair of days agreed, chance alone could still produce that 1 time in ${2 ** (blocks - 1)} (p = ${p}, and the plan needs 0.05 or less). It takes at least ${MIN_BLOCKS_TO_ANSWER} pairs. Good only as a practice run.`;
+  }
+  const spare = blocks - requiredBlocks(blocks);
+  const slack =
+    spare === 0
+      ? 'Every single day has to be measured: one missed reading and it cannot answer.'
+      : `Can lose up to ${spare} pairs to missed readings and still answer.`;
+  return `${slack} Smallest possible p-value ${p}.`;
+}
+
+function listCounts(entries: [string, number][]): string {
+  return entries.map(([label, n]) => `${n} ${label}`).join(', ');
+}
+
+export interface DayAccount {
+  planned: number;
+  measured: number;
+  /** One entry per reason, most common first. */
+  missing: { status: DayStatus; count: number }[];
+  followed: number;
+  notFollowed: number;
+  notRecorded: number;
+}
+
+/** Every planned day, accounted for. */
+export function accountForDays(days: readonly DayResult[]): DayAccount {
+  const missing = new Map<DayStatus, number>();
+  for (const d of days) {
+    if (d.status !== 'usable') missing.set(d.status, (missing.get(d.status) ?? 0) + 1);
+  }
+  // A day the experiment never got to has no plan to follow.
+  const reached = days.filter((d) => d.status !== 'not-reached');
+  return {
+    planned: days.length,
+    measured: days.filter((d) => d.status === 'usable').length,
+    missing: [...missing]
+      .map(([status, count]) => ({ status, count }))
+      .sort((a, b) => b.count - a.count),
+    followed: reached.filter((d) => d.adherence === 'FOLLOWED').length,
+    notFollowed: reached.filter((d) => d.adherence === 'NOT_FOLLOWED').length,
+    notRecorded: reached.filter((d) => d.adherence === null).length,
+  };
+}
+
+export interface ResultText {
+  headline: string;
+  /** What was measured, with the uncertainty. */
+  finding: string;
+  /** Why that adds up to this verdict. */
+  meaning: string;
+  /** Missing and not-followed days. Always present. */
+  days: string;
+}
+
+const SAFE_FALLBACK: ResultText = {
+  headline: 'Your result is in the chart and table below.',
+  finding: 'Each planned day is listed with what was measured.',
+  meaning: 'Please talk your results through with your care team.',
+  days: 'Days without a measurement are listed with the reason.',
+};
+
+/** "A to B lower", "A lower to B higher", or "A to B higher". */
+function describeInterval(low: number, high: number, unit: GlucoseUnit): string {
+  const size = (v: number) => formatDelta(v, unit);
+  if (high <= 0) return `between ${size(high)} and ${size(low)} smaller`;
+  if (low >= 0) return `between ${size(low)} and ${size(high)} larger`;
+  return `anywhere from ${size(low)} smaller to ${size(high)} larger`;
+}
+
+export function describeResult(
+  habit: Habit,
+  analysis: ExperimentAnalysis,
+  days: readonly DayResult[],
+  worthwhileMgdl: number,
+  unit: GlucoseUnit,
+): ResultText {
+  const { completeBlocks, requiredBlocks: needed, plannedBlocks, interval } = analysis;
+  const worthwhile = formatDelta(worthwhileMgdl, unit);
+  const pairs = (n: number) => `${n} ${n === 1 ? 'pair' : 'pairs'} of days`;
+
+  const headlines: Record<ExperimentAnalysis['reason'], string> = {
+    'smaller-rise': `Supported: your glucose rose less after ${habit.mealName} on ${habit.habitDays}.`,
+    'larger-rise': `Not supported: your glucose rose more, not less, after ${habit.mealName} on ${habit.habitDays}.`,
+    'no-worthwhile-drop': `Not supported: if there is a difference, it is probably smaller than ${worthwhile}.`,
+    'interval-too-wide': 'Inconclusive: your days varied too much to tell the two apart.',
+    'too-few-blocks': 'Inconclusive: too few complete pairs of days to judge.',
+    'ended-early': 'Inconclusive: this experiment was ended before its last day.',
+  };
+
+  let finding: string;
+  if (analysis.differenceMgdl === null) {
+    finding = 'No pair of days was measured on both sides, so there is no difference to report.';
+  } else {
+    const difference = formatDelta(analysis.differenceMgdl, unit);
+    const direction = analysis.differenceMgdl <= 0 ? 'smaller' : 'larger';
+    const same = Number.parseFloat(difference) === 0;
+    finding =
+      `Across ${pairs(completeBlocks)}, the average change from before ${habit.mealName} was ${formatChange(analysis.habitMeanMgdl!, unit)} on ${habit.habitDays} and ${formatChange(analysis.usualMeanMgdl!, unit)} on ${habit.usualDays}: ` +
+      (same ? 'no difference to speak of.' : `${difference} ${direction}.`) +
+      (interval
+        ? ` The plausible range (95% interval) is ${describeInterval(interval.low, interval.high, unit)}.`
+        : ' With this few pairs there is no meaningful range to give.');
+  }
+
+  const p = analysis.pValue === null ? '' : formatP(analysis.pValue);
+  const meanings: Record<ExperimentAnalysis['reason'], string> = {
+    'smaller-rise':
+      `If the habit made no difference, drawing the days in a random order would give a gap this large with probability ${p}. The plan set 0.05 as the line before the first day.` +
+      (interval && interval.low > -worthwhileMgdl
+        ? ` The difference is real by that rule but small: under ${worthwhile}, the size this plan set out to find.`
+        : ''),
+    'larger-rise': `The difference went the other way from the question, and a random order of days would give a gap this large with probability ${p}.`,
+    'no-worthwhile-drop': `The range leaves out any drop of ${worthwhile} or more, the size this plan set out to find. A smaller one is still possible.`,
+    'interval-too-wide': `The range still includes both no difference and a drop of ${worthwhile} or more, so these days fit either answer (p = ${p}). That is not the same as showing the habit does nothing.`,
+    'too-few-blocks': `The plan needed ${needed} complete pairs out of ${plannedBlocks} before it would answer, and ${completeBlocks} had a usable reading on both days. That minimum was fixed before the first day.`,
+    'ended-early': `Stopping part-way can make a lucky run look like a result, so an experiment ended early is never marked supported or not supported. The numbers describe the ${pairs(completeBlocks)} that were measured, nothing more.`,
+  };
+
+  const account = accountForDays(days);
+  const missing = account.planned - account.measured;
+  const daysText =
+    `${account.measured} of ${account.planned} planned days were measured.` +
+    (missing > 0
+      ? ` Not measured: ${listCounts(account.missing.map((r) => [DAY_STATUS_LABELS[r.status].toLowerCase(), r.count]))}.`
+      : '') +
+    ` You marked ${account.followed} ${account.followed === 1 ? 'day' : 'days'} as followed and ${account.notFollowed} as not followed` +
+    (account.notRecorded > 0 ? `, and left ${account.notRecorded} unmarked.` : '.') +
+    ' Days are compared by what was planned, followed or not, because leaving out the days that did not go to plan would tilt the comparison.';
+
+  const text: ResultText = {
+    headline: headlines[analysis.reason],
+    finding,
+    meaning: meanings[analysis.reason],
+    days: daysText,
+  };
+  return checkTextsSafety(Object.values(text)).safe ? text : SAFE_FALLBACK;
+}

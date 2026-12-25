@@ -197,7 +197,7 @@ function dataQualityToInsight(result: AnalyticsResult): InsightCard | null {
   return {
     kind: 'data-quality',
     title: 'Some patterns need more data',
-    summary: `We looked, but ${dataQuality.skippedAnalyses.length} analys${dataQuality.skippedAnalyses.length === 1 ? 'is' : 'es'} didn't have enough of your data yet to say anything reliable.`,
+    summary: `We looked, but ${dataQuality.skippedAnalyses.length} analys${dataQuality.skippedAnalyses.length === 1 ? 'is has' : 'es have'} nothing reliable to say yet.`,
     detail: dataQuality.skippedAnalyses.map((s) => `${s.analysis}: ${s.reason}`).join(' '),
     // This card reports what could NOT be concluded. Grading it as a strong
     // pattern would read as the opposite of what it says, so it carries the

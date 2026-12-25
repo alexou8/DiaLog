@@ -1,0 +1,137 @@
+/**
+ * Everything an experiment says passes the medical-safety filter used for the
+ * assistant, for every habit, verdict and unit. "Safe" also has to mean the
+ * real text: the run-time fallback must never be what a person ends up reading.
+ */
+import { describe, expect, it } from 'vitest';
+import { collectStrings, findUnsafeLanguage } from '@/lib/ai/guardrails';
+import {
+  analyzeExperiment,
+  type DayResult,
+  type ExperimentAnalysis,
+  type VerdictReason,
+} from '@/lib/experiments/analysis';
+import {
+  accountForDays,
+  DAY_STATUS_LABELS,
+  describeDesignLimit,
+  describeResult,
+  VERDICT_LABELS,
+} from '@/lib/experiments/describe';
+import {
+  ALPHA,
+  BLOCK_OPTIONS,
+  buildSchedule,
+  planSnapshot,
+  requiredBlocks,
+  WORTHWHILE_DIFFERENCE_MGDL,
+} from '@/lib/experiments/design';
+import * as habits from '@/lib/experiments/habits';
+
+const { HABITS, HABIT_IDS } = habits;
+
+const CASES: Record<VerdictReason, { differences: number[]; endedEarly?: boolean }> = {
+  'smaller-rise': { differences: [-30, -25, -28, -35, -20, -31, -22, -27] },
+  'larger-rise': { differences: [30, 25, 28, 35, 20, 31, 22, 27] },
+  'no-worthwhile-drop': { differences: [3, -4, 5, -2, 1, -3, 4, -5] },
+  'interval-too-wide': { differences: [60, -80, 20, -70, 40, -60, 30, -50] },
+  'too-few-blocks': { differences: [-20, -30, -25, -22] },
+  'ended-early': { differences: [-30, -25, -28, -35, -20, -31, -22, -27], endedEarly: true },
+};
+
+function result(reason: VerdictReason): { analysis: ExperimentAnalysis; days: DayResult[] } {
+  const { differences, endedEarly = false } = CASES[reason];
+  const days: DayResult[] = buildSchedule(5, differences.length, '2026-03-01').map((d) => ({
+    ...d,
+    adherence: d.position === 0 ? 'FOLLOWED' : 'NOT_FOLLOWED',
+    status: 'usable',
+    changeMgdl: 40 + (d.arm === 'HABIT' ? differences[d.blockIndex]! : 0),
+  }));
+  const analysis = analyzeExperiment(
+    days,
+    {
+      blocks: differences.length,
+      requiredBlocks: requiredBlocks(differences.length),
+      alpha: ALPHA,
+      worthwhileDifferenceMgdl: WORTHWHILE_DIFFERENCE_MGDL,
+    },
+    { endedEarly },
+  );
+  expect(analysis.reason).toBe(reason);
+  return { analysis, days };
+}
+
+describe('experiment wording', () => {
+  it('the catalogue, plans, prompts and labels pass the safety filter', () => {
+    const texts = [
+      ...collectStrings(habits),
+      ...collectStrings(VERDICT_LABELS),
+      ...collectStrings(DAY_STATUS_LABELS),
+      ...BLOCK_OPTIONS.map(describeDesignLimit),
+      ...HABIT_IDS.flatMap((id) => collectStrings(planSnapshot(id, 8, HABITS[id].mealName))),
+    ];
+    expect(texts.length).toBeGreaterThan(50);
+    for (const text of texts) expect(findUnsafeLanguage(text), text).toEqual([]);
+  });
+
+  it('every result, in both units, passes without needing the fallback', () => {
+    for (const reason of Object.keys(CASES) as VerdictReason[]) {
+      const { analysis, days } = result(reason);
+      for (const id of HABIT_IDS) {
+        for (const unit of ['MGDL', 'MMOLL'] as const) {
+          const text = describeResult(HABITS[id], analysis, days, WORTHWHILE_DIFFERENCE_MGDL, unit);
+          expect(text.headline.startsWith(VERDICT_LABELS[analysis.verdict])).toBe(true);
+          expect(collectStrings(text).join(' ')).not.toMatch(
+            /\b(should|must|cause[sd]?|proves?)\b/i,
+          );
+          expect(collectStrings(text).join(' ')).not.toMatch(/NaN|undefined|null|Infinity/);
+        }
+      }
+    }
+  });
+
+  it('offers only everyday habits', () => {
+    for (const text of collectStrings(HABITS)) {
+      expect(text).not.toMatch(/\b(insulin|dose|medic\w*|fast(?:ing)?|skip|tablet|supplement)\b/i);
+    }
+  });
+
+  it('says upfront when a design is too small', () => {
+    expect(describeDesignLimit(4)).toMatch(/^Too small to answer.*1 time in 8 \(p = 0\.125/);
+    expect(describeDesignLimit(6)).toMatch(/Every single day.*0\.031/);
+    expect(describeDesignLimit(8)).toMatch(/up to 2 pairs.*0\.008/);
+  });
+
+  it('accounts for every planned day, whatever happened to it', () => {
+    const { days } = result('smaller-rise');
+    const patchy = days.map((d, i): DayResult => {
+      if (i < 2) return { ...d, changeMgdl: null, status: 'no-meal' };
+      if (i === 2) return { ...d, changeMgdl: null, status: 'no-reading-before', adherence: null };
+      if (i > 13) return { ...d, changeMgdl: null, status: 'not-reached', adherence: null };
+      return d;
+    });
+    const account = accountForDays(patchy);
+    expect(account).toMatchObject({ planned: 16, measured: 11, notRecorded: 1 });
+    expect(account.missing.reduce((n, r) => n + r.count, 0) + account.measured).toBe(16);
+    expect(account.followed + account.notFollowed + account.notRecorded).toBe(14);
+  });
+
+  it('reads correctly', () => {
+    const { analysis, days } = result('smaller-rise');
+    const text = describeResult(
+      HABITS['walk-after-dinner'],
+      analysis,
+      days,
+      WORTHWHILE_DIFFERENCE_MGDL,
+      'MGDL',
+    );
+    expect(text).toMatchInlineSnapshot(`
+      {
+        "days": "16 of 16 planned days were measured. You marked 8 days as followed and 8 as not followed. Days are compared by what was planned, followed or not, because leaving out the days that did not go to plan would tilt the comparison.",
+        "finding": "Across 8 pairs of days, the average change from before dinner was +13 mg/dL on walk days and +40 mg/dL on usual days: 27 mg/dL smaller. The plausible range (95% interval) is between 23 mg/dL and 31 mg/dL smaller.",
+        "headline": "Supported: your glucose rose less after dinner on walk days.",
+        "meaning": "If the habit made no difference, drawing the days in a random order would give a gap this large with probability 0.008. The plan set 0.05 as the line before the first day.",
+      }
+    `);
+  });
+});
