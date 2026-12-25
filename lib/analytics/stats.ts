@@ -529,3 +529,40 @@ export function cohensD(xs: readonly number[], ys: readonly number[]): number | 
   if (pooled === 0) return null;
   return (m1 - m2) / pooled;
 }
+
+export interface PairedTTestResult {
+  n: number;
+  meanDifference: number;
+  t: number;
+  pValue: number;
+  ciLow: number;
+  ciHigh: number;
+  /** Mean difference over the standard deviation of the differences (Cohen's d_z). */
+  effectSize: number;
+}
+
+/**
+ * Paired t-test over within-pair differences. Returns null below n=2, and when
+ * every difference is identical: there is then no spread to test against.
+ */
+export function pairedTTest(differences: readonly number[]): PairedTTestResult | null {
+  const d = cleanArray(differences);
+  const n = d.length;
+  if (n < 2) return null;
+  const m = mean(d);
+  const sd = stdDev(d);
+  if (m === null || sd === null || sd === 0) return null;
+  const se = sd / Math.sqrt(n);
+  const tCrit = tCriticalTwoSided(n - 1);
+  if (tCrit === null) return null;
+  const t = m / se;
+  return {
+    n,
+    meanDifference: m,
+    t,
+    pValue: tDistributionTwoSidedPValue(t, n - 1),
+    ciLow: m - tCrit * se,
+    ciHigh: m + tCrit * se,
+    effectSize: m / sd,
+  };
+}

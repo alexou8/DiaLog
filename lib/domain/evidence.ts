@@ -46,8 +46,25 @@ export function gradeEvidence(
 
 const LEVEL_ORDER: readonly EvidenceLevel[] = ['INSUFFICIENT', 'EARLY', 'EMERGING', 'CONSISTENT'];
 
-function minLevel(a: EvidenceLevel, b: EvidenceLevel): EvidenceLevel {
+/** The weaker of two grades: hold `level` to a ceiling set by something else. */
+export function capEvidence(a: EvidenceLevel, b: EvidenceLevel): EvidenceLevel {
   return LEVEL_ORDER.indexOf(a) <= LEVEL_ORDER.indexOf(b) ? a : b;
+}
+
+/**
+ * Grade by sample size, held down by how many separate days the sample covers.
+ *
+ * Meals or readings from the same day share that day's sleep, stress and
+ * sensor drift, so thirty of them from three days are not thirty independent
+ * observations. Days are graded on the `trend` thresholds, which are already
+ * counts of days.
+ */
+export function gradeIndependentSupport(
+  sampleSize: number,
+  analysis: keyof typeof EVIDENCE_THRESHOLDS | string,
+  distinctDays: number,
+): EvidenceLevel {
+  return capEvidence(gradeEvidence(sampleSize, analysis), gradeEvidence(distinctDays, 'trend'));
 }
 
 /** Two-sided significance level below which a group difference counts as more than noise. */
@@ -91,7 +108,7 @@ export function gradeComparisonEvidence(
   const distinguishable = comparison.pValue !== null && comparison.pValue < COMPARISON_ALPHA;
   const meaningful =
     comparison.effectSize !== null && Math.abs(comparison.effectSize) >= MIN_MEANINGFUL_EFFECT_SIZE;
-  return distinguishable && meaningful ? bySize : minLevel(bySize, 'EARLY');
+  return distinguishable && meaningful ? bySize : capEvidence(bySize, 'EARLY');
 }
 
 export const EVIDENCE_LABELS: Record<EvidenceLevel, { label: string; description: string }> = {

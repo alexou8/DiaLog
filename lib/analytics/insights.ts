@@ -165,20 +165,26 @@ function featureImportanceToInsight(result: AnalyticsResult): InsightCard | null
   const fi = result.featureImportance;
   if (!fi || fi.coefficients.length === 0) return null;
   const top = fi.coefficients.slice(0, 3);
-  const summary = `In your own logs, ${top.map((c) => c.label).join(', ')} move together with your post-meal glucose the most, out of the factors you've logged.`;
+  const listed = top
+    .map((c) => `${c.label} (${c.standardizedCoefficient > 0 ? 'higher' : 'lower'} glucose)`)
+    .join(', ');
+  const summary = `Out of the factors you've logged, these went with your glucose after meals: ${listed}. The pattern also held on later days it had not been fitted to.`;
   return {
     kind: 'feature-importance',
     title: 'What moves with your post-meal glucose',
     summary,
-    detail: `${fi.warning} Based on ${fi.sampleSize} post-meal readings with enough logged context.`,
-    evidenceLevel: gradeEvidence(fi.sampleSize, 'model'),
+    detail: `${fi.warning} Based on ${fi.sampleSize} meals across ${fi.distinctDays} separate days, one value per meal.`,
+    evidenceLevel: fi.evidenceLevel,
     sampleSize: fi.sampleSize,
     source: 'ML',
     evidence: {
       coefficients: fi.coefficients,
       featuresUsed: fi.featuresUsed,
       featuresDropped: fi.featuresDropped,
-      r2: fi.r2,
+      outcome: fi.outcome,
+      distinctDays: fi.distinctDays,
+      heldOutSkill: fi.heldOutSkill,
+      heldOutMeals: fi.heldOutMeals,
       ridgeLambda: fi.ridgeLambda,
     },
     ...periodStrings(result),

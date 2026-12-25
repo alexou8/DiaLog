@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { requireOnboardedUser } from '@/lib/auth/current-user';
 import { analyzeUser, defaultWindow, insightsFor } from '@/lib/services/analytics-service';
 import { EVIDENCE_LABELS, EVIDENCE_THRESHOLDS } from '@/lib/domain/evidence';
+import { EPISODE_EXCLUSION_LABELS, type EpisodeExclusion } from '@/lib/analytics/meal-episodes';
 import { formatGlucose, unitLabel } from '@/lib/domain/units';
 import {
   ButtonLink,
@@ -43,6 +44,10 @@ export default async function InsightsPage() {
   // applies the same floor.
   const visiblePatterns = (result.dayPatterns ?? []).filter((pattern) => pattern.size >= 3);
   const importance = result.featureImportance;
+  const episodes = result.dataQuality.mealEpisodes;
+  const leftOut = (Object.keys(episodes.excluded) as EpisodeExclusion[])
+    .filter((reason) => episodes.excluded[reason] > 0)
+    .map((reason) => `${episodes.excluded[reason]} with ${EPISODE_EXCLUSION_LABELS[reason]}`);
 
   return (
     <div className="space-y-8">
@@ -162,7 +167,7 @@ export default async function InsightsPage() {
             <CardHeader
               id="importance"
               title="What moves together with your readings"
-              description="Ranked by how strongly each logged factor is associated with your post-meal readings."
+              description="Logged factors ranked by how closely they go with your glucose after meals. Only factors that held up on later days are listed."
             />
             <ol className="space-y-2">
               {importance.coefficients.slice(0, 6).map((coefficient) => (
@@ -172,8 +177,8 @@ export default async function InsightsPage() {
                 >
                   <span>{coefficient.label}</span>
                   <span className="text-sm text-ink-muted">
-                    goes with {coefficient.standardizedCoefficient >= 0 ? 'higher' : 'lower'}{' '}
-                    readings · {describeStrength(coefficient.standardizedCoefficient)} link
+                    goes with {coefficient.standardizedCoefficient > 0 ? 'higher' : 'lower'} glucose
+                    · {describeStrength(coefficient.standardizedCoefficient)} link
                     {/* The raw number is for anyone who wants it, not the headline. */}
                     <span className="ml-1 text-xs tabular-nums">
                       (coefficient {Math.abs(coefficient.standardizedCoefficient).toFixed(2)})
@@ -183,7 +188,8 @@ export default async function InsightsPage() {
               ))}
             </ol>
             <Callout tone="notice" icon="caution" title="Association is not cause">
-              {importance.warning} Based on {importance.sampleSize} readings after meals.
+              {importance.warning} Based on {importance.sampleSize} meals across{' '}
+              {importance.distinctDays} separate days.
             </Callout>
           </Card>
         </section>
@@ -211,6 +217,16 @@ export default async function InsightsPage() {
                 {result.dataQuality.counts.sleep} sleep records.
               </dd>
             </div>
+            {episodes.meals > 0 ? (
+              <div>
+                <dt className="font-semibold">Meals with a measurable response</dt>
+                <dd className="text-ink-muted">
+                  {episodes.withChange} of {episodes.meals}. Measuring how far glucose moved takes a
+                  reading in the 30 minutes before eating and another 1 to 3 hours after.
+                  {leftOut.length > 0 ? ` Left out: ${leftOut.join('; ')}.` : ''}
+                </dd>
+              </div>
+            ) : null}
           </dl>
 
           {result.dataQuality.skippedAnalyses.length > 0 ? (

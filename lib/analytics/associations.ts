@@ -12,18 +12,44 @@
  * independent sample. Multiple readings from the same day are correlated
  * with each other (pseudoreplication), and per-day aggregation avoids
  * quietly inflating the apparent sample size / significance.
+ *
+ * Meal comparisons read from lib/analytics/meal-episodes.ts. Where there are
+ * enough comparable meals with a reading before eating, they compare the
+ * change from that reading between matched meals. Where there are not, they
+ * still describe the levels, but a level cannot separate "started high" from
+ * "went up", so a description never grades above an early signal.
  */
 import { dayKeyInZone, weekdayInZone } from '@/lib/domain/time';
 import { POST_MEAL_WINDOW_MIN } from '@/lib/domain/thresholds';
 import {
+  capEvidence,
   gradeComparisonEvidence,
   gradeEvidence,
   type EvidenceLevel,
   type Finding,
 } from '@/lib/domain/evidence';
 import type { AnalyticsInput, GlucosePoint } from './types';
-import { formatDelta, formatLevel } from './format';
-import { cohensD, mean, welchTTest, type WelchTTestResult } from './stats';
+import { formatChange, formatDelta, formatLevel } from './format';
+import {
+  activityTiming,
+  buildMealEpisodes,
+  carbBucketOf,
+  episodeCoverage,
+  glucoseIndex,
+  lowerBound,
+  pairComparable,
+  type CarbBucket,
+  type EpisodePair,
+  type MealEpisode,
+} from './meal-episodes';
+import {
+  cohensD,
+  mean,
+  pairedTTest,
+  welchTTest,
+  type PairedTTestResult,
+  type WelchTTestResult,
+} from './stats';
 
 function isoDay(d: Date): string {
   return d.toISOString();
@@ -31,60 +57,6 @@ function isoDay(d: Date): string {
 
 function periodBounds(input: AnalyticsInput): { periodStart: string; periodEnd: string } {
   return { periodStart: isoDay(input.periodStart), periodEnd: isoDay(input.periodEnd) };
-}
-
-interface GlucoseTimeIndex {
-  /** Epoch ms, ascending. */
-  times: Float64Array;
-  values: Float64Array;
-}
-
-/**
- * Glucose sorted by time once per input array, so a window lookup is a
- * binary search instead of a scan. The old per-meal `glucose.filter(...)`
- * made the post-meal and sleep analyses O(events × readings): ~9.4M
- * comparisons plus an array allocation per event over 90 days of CGM.
- * Cached by array identity because `runAssociations` asks several analyses
- * about the same input.
- */
-const glucoseIndexCache = new WeakMap<readonly GlucosePoint[], GlucoseTimeIndex>();
-
-function glucoseIndex(glucose: readonly GlucosePoint[]): GlucoseTimeIndex {
-  const cached = glucoseIndexCache.get(glucose);
-  if (cached) return cached;
-  let sorted = true;
-  for (let i = 1; i < glucose.length; i++) {
-    if (glucose[i]!.takenAt.getTime() < glucose[i - 1]!.takenAt.getTime()) {
-      sorted = false;
-      break;
-    }
-  }
-  // The database returns readings ascending, but other callers may not.
-  const ordered = sorted
-    ? glucose
-    : [...glucose].sort((a, b) => a.takenAt.getTime() - b.takenAt.getTime());
-  const index: GlucoseTimeIndex = {
-    times: new Float64Array(ordered.length),
-    values: new Float64Array(ordered.length),
-  };
-  ordered.forEach((g, i) => {
-    index.times[i] = g.takenAt.getTime();
-    index.values[i] = g.valueMgdl;
-  });
-  glucoseIndexCache.set(glucose, index);
-  return index;
-}
-
-/** First index whose time is >= `t`. */
-function lowerBound(times: Float64Array, t: number): number {
-  let lo = 0;
-  let hi = times.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (times[mid]! < t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
 }
 
 /** Mean of readings with startMs <= takenAt <= endMs, or null when there are none. */
@@ -103,15 +75,6 @@ function windowMean(
     count++;
   }
   return count === 0 ? null : total / count;
-}
-
-/** Average of readings in the post-meal response window (60-180 min, per lib/domain/thresholds) after `anchor`. */
-function postWindowAverage(glucose: readonly GlucosePoint[], anchor: Date): number | null {
-  return windowMean(
-    glucose,
-    anchor.getTime() + POST_MEAL_WINDOW_MIN.start * 60_000,
-    anchor.getTime() + POST_MEAL_WINDOW_MIN.end * 60_000,
-  );
 }
 
 /**
@@ -144,52 +107,90 @@ function testMetrics(test: WelchTTestResult | null, d: number | null) {
   };
 }
 
-export type CarbBucket = 'low' | 'medium' | 'high';
-
-export function carbBucketOf(carbsG: number): CarbBucket {
-  if (carbsG < 30) return 'low';
-  if (carbsG < 60) return 'medium';
-  return 'high';
+/**
+ * Grade a matched comparison. `2 × pairs` is the number of meals behind it, and
+ * each pair spends its own days (see `pairComparable`), so that is also a cap
+ * on independent support however densely a sensor sampled.
+ */
+function gradePairs(
+  pairs: readonly EpisodePair[],
+  analysis: string,
+): { test: PairedTTestResult | null; evidenceLevel: EvidenceLevel } {
+  const test = pairedTTest(pairs.map((p) => p.difference));
+  const evidenceLevel = gradeComparisonEvidence(
+    {
+      nA: pairs.length,
+      nB: pairs.length,
+      pValue: test?.pValue ?? null,
+      effectSize: test?.effectSize ?? null,
+    },
+    analysis,
+  );
+  return { test, evidenceLevel };
 }
+
+/** A description of levels can be an early signal at most (see the file header). */
+const atMostEarly = (level: EvidenceLevel): EvidenceLevel => capEvidence(level, 'EARLY');
+
+/** How many of these meals could be measured from a starting reading, and why the rest could not. */
+function coverageMetrics(episodes: readonly MealEpisode[]) {
+  const { meals, withChange, excluded } = episodeCoverage(episodes);
+  return {
+    mealsConsidered: meals,
+    mealsWithMeasuredChange: withChange,
+    excludedNoReadingBefore: excluded['no-reading-before'],
+    excludedNoReadingAfter: excluded['no-reading-after'],
+    excludedEarlierMealTooRecent: excluded['recent-earlier-meal'],
+    excludedNextMealTooSoon: excluded['next-meal-too-soon'],
+  };
+}
+
+function pairMetrics(pairs: readonly EpisodePair[], test: PairedTTestResult | null) {
+  return {
+    matchedPairs: pairs.length,
+    matchedDifferenceMgdl: mean(pairs.map((p) => p.difference)),
+    matchedPValue: test?.pValue ?? null,
+    matchedCiLowMgdl: test?.ciLow ?? null,
+    matchedCiHighMgdl: test?.ciHigh ?? null,
+  };
+}
+
+const LEVEL_ONLY_CAVEAT =
+  'This compares levels, not change, because too few comparable meals had a reading in the 30 minutes before eating. A higher level can simply mean starting higher.';
+
+const levelsOf = (episodes: readonly MealEpisode[]) => episodes.map((e) => e.levelMgdl!);
+const changesOf = (episodes: readonly MealEpisode[]) =>
+  episodes.flatMap((e) => (e.changeMgdl === null ? [] : [e.changeMgdl]));
 
 /**
  * Post-meal glucose response grouped by how many carbs the meal contained.
- * One sample per meal (the mean of that meal's readings in the 60-180 min
- * window), not one sample per reading.
+ * One sample per meal, not one per reading.
  */
 export function postMealResponseByCarbBucket(input: AnalyticsInput): Finding | null {
-  const buckets: Record<CarbBucket, number[]> = { low: [], medium: [], high: [] };
-  for (const meal of input.meals) {
-    if (meal.carbsG === null || !Number.isFinite(meal.carbsG)) continue;
-    const avg = postWindowAverage(input.glucose, meal.takenAt);
-    if (avg === null) continue;
-    buckets[carbBucketOf(meal.carbsG)].push(avg);
+  const withCarbs = buildMealEpisodes(input.meals, input.glucose).filter((e) => e.carbsG !== null);
+  const buckets: Record<CarbBucket, MealEpisode[]> = { low: [], medium: [], high: [] };
+  for (const episode of withCarbs) {
+    if (episode.levelMgdl !== null) buckets[carbBucketOf(episode.carbsG!)].push(episode);
   }
   const totalN = buckets.low.length + buckets.medium.length + buckets.high.length;
   if (gradeEvidence(totalN, 'association') === 'INSUFFICIENT') return null;
   if (buckets.low.length < 2 && buckets.high.length < 2) return null;
 
-  const lowAvg = mean(buckets.low);
-  const medAvg = mean(buckets.medium);
-  const highAvg = mean(buckets.high);
-  // The statement describes every bucket, but the only comparison tested is
-  // high vs low, so the grade follows that comparison. Without both arms it
-  // is a description, not a pattern, so it stays an early signal.
-  const comparable = buckets.low.length >= 2 && buckets.high.length >= 2;
-  const compared = comparable
-    ? compareGroups(buckets.high, buckets.low, 'association')
-    : { test: null, d: null, evidenceLevel: 'EARLY' as EvidenceLevel };
-  const { test, d } = compared;
-  // The descriptive gate above already passed, so the finding exists; the
-  // comparison only decides how strongly it is graded. A comparison graded on
-  // its smaller arm (2 × min) can be INSUFFICIENT where the description is
-  // not — 20 low vs 3 high — and returning null there made the finding vanish
-  // when two more high-carb meals turned 20 vs 1 (described, EARLY) into
-  // 20 vs 3 (compared, INSUFFICIENT). More data must never remove a finding,
-  // so a too-small comparison stays an early signal, like the incomparable
-  // case.
-  const evidenceLevel: EvidenceLevel =
-    compared.evidenceLevel === 'INSUFFICIENT' ? 'EARLY' : compared.evidenceLevel;
+  const lowAvg = mean(levelsOf(buckets.low));
+  const medAvg = mean(levelsOf(buckets.medium));
+  const highAvg = mean(levelsOf(buckets.high));
+
+  const pairs = pairComparable(buckets.high, buckets.low, {
+    dayKey: (d) => dayKey(d, input.timezone),
+  });
+  const matched = gradePairs(pairs, 'association');
+  // The descriptive gate above already passed, so the finding exists; matching
+  // only decides whether it can say more than "these were the levels". A
+  // too-small matched set falls back to the description rather than returning
+  // null: more data must never remove a finding.
+  const useMatched = matched.evidenceLevel !== 'INSUFFICIENT';
+  const evidenceLevel: EvidenceLevel = useMatched ? matched.evidenceLevel : 'EARLY';
+  const { test, d } = compareGroups(levelsOf(buckets.high), levelsOf(buckets.low), 'association');
 
   const parts: string[] = [];
   if (lowAvg !== null)
@@ -205,25 +206,43 @@ export function postMealResponseByCarbBucket(input: AnalyticsInput): Finding | n
       `higher-carb meals (60g+, n=${buckets.high.length}) averaged ${formatLevel(highAvg, input.displayUnit)}`,
     );
 
+  const lowChange = mean(changesOf(buckets.low));
+  const highChange = mean(changesOf(buckets.high));
+  const matchedDifference = mean(pairs.map((p) => p.difference));
+  const statement =
+    useMatched && matchedDifference !== null
+      ? `Across ${pairs.length} pairs of comparable meals (same meal type, similar glucose before eating), your glucose changed by ${formatChange(mean(pairs.map((p) => p.a.changeMgdl!))!, input.displayUnit)} after higher-carb meals (60g+) and ${formatChange(mean(pairs.map((p) => p.b.changeMgdl!))!, input.displayUnit)} after lower-carb meals (<30g), measured from just before eating.`
+      : `In your logs, ${parts.join('; ')}.`;
+
   return {
     id: `post-meal-carb-bucket:${periodBounds(input).periodStart}:${periodBounds(input).periodEnd}`,
     kind: 'post-meal-carb-bucket',
-    statement: `In your logs, ${parts.join('; ')}.`,
-    sampleSize: totalN,
+    statement,
+    sampleSize: useMatched ? pairs.length * 2 : totalN,
     evidenceLevel,
     source: 'STATISTICAL',
     metrics: {
+      comparedOn: useMatched
+        ? 'change from before the meal, matched meals'
+        : 'level after the meal',
+      ...pairMetrics(pairs, matched.test),
+      lowChangeMgdl: lowChange,
+      highChangeMgdl: highChange,
+      ...coverageMetrics(withCarbs),
       lowAvgMgdl: lowAvg,
       mediumAvgMgdl: medAvg,
       highAvgMgdl: highAvg,
       lowN: buckets.low.length,
       mediumN: buckets.medium.length,
       highN: buckets.high.length,
-      ...testMetrics(test, d),
+      ...(useMatched ? {} : testMetrics(test, d)),
     },
-    basis: `Meals with a logged carb amount, compared against your glucose readings ${POST_MEAL_WINDOW_MIN.start}-${POST_MEAL_WINDOW_MIN.end} minutes afterward, one average per meal.`,
+    basis: useMatched
+      ? `Meals with a logged carb amount and a reading before eating. Each higher-carb meal is matched with a lower-carb meal of the same type that started within 1 mmol/L (18 mg/dL), using each day once. The response is the average ${POST_MEAL_WINDOW_MIN.start}-${POST_MEAL_WINDOW_MIN.end} minutes after eating, up to the next meal, minus the reading before.`
+      : `Meals with a logged carb amount, compared against your glucose readings ${POST_MEAL_WINDOW_MIN.start}-${POST_MEAL_WINDOW_MIN.end} minutes afterward and before the next meal, one average per meal.`,
     ...periodBounds(input),
     caveats: [
+      ...(useMatched ? [] : [LEVEL_ONLY_CAVEAT]),
       'Carb estimates you log may not exactly match what was eaten.',
       'Other things eaten or done around the same meal were not accounted for.',
     ],
@@ -237,59 +256,81 @@ function dayKey(d: Date, tz: string): string {
 
 /**
  * Post-dinner glucose on days you logged activity after dinner vs days you
- * did not. Activity = an exercise session starting within 4 hours after
- * the day's (last) dinner meal.
+ * did not. Activity counts only if it started before the first reading it is
+ * compared against: a walk at 20:30 cannot be credited for a reading at 20:00.
+ * When it started part-way through the readings, the dinner is left out of
+ * both groups.
  */
 export function postDinnerActivityComparison(input: AnalyticsInput): Finding | null {
-  const dinners = new Map<string, Date>(); // dayKey -> last dinner time that day
-  for (const meal of input.meals) {
-    if (meal.mealType !== 'DINNER') continue;
-    const key = dayKey(meal.takenAt, input.timezone);
-    const existing = dinners.get(key);
-    if (!existing || meal.takenAt.getTime() > existing.getTime()) dinners.set(key, meal.takenAt);
+  const dinners = new Map<string, MealEpisode>(); // dayKey -> last dinner that day
+  for (const episode of buildMealEpisodes(input.meals, input.glucose)) {
+    if (episode.mealType !== 'DINNER') continue;
+    dinners.set(dayKey(episode.startedAt, input.timezone), episode); // episodes are in time order
+  }
+  const all = [...dinners.values()];
+
+  const withActivity: MealEpisode[] = [];
+  const withoutActivity: MealEpisode[] = [];
+  let ambiguous = 0;
+  for (const dinner of all) {
+    if (dinner.levelMgdl === null) continue;
+    const timing = activityTiming(dinner, input.exercise);
+    if (timing === 'during-outcome') ambiguous += 1;
+    else (timing === 'before-outcome' ? withActivity : withoutActivity).push(dinner);
   }
 
-  const withActivity: number[] = [];
-  const withoutActivity: number[] = [];
-  for (const [, dinnerTime] of dinners) {
-    const avg = postWindowAverage(input.glucose, dinnerTime);
-    if (avg === null) continue;
-    const hadActivity = input.exercise.some((e) => {
-      const t = e.takenAt.getTime();
-      return t >= dinnerTime.getTime() && t <= dinnerTime.getTime() + 4 * 60 * 60_000;
-    });
-    (hadActivity ? withActivity : withoutActivity).push(avg);
+  const pairs = pairComparable(withActivity, withoutActivity, {
+    dayKey: (d) => dayKey(d, input.timezone),
+    band: (e) => (e.carbsG === null ? 'unknown' : carbBucketOf(e.carbsG)),
+  });
+  const matched = gradePairs(pairs, 'comparison');
+  const levels = compareGroups(levelsOf(withoutActivity), levelsOf(withActivity), 'comparison');
+  const useMatched = matched.evidenceLevel !== 'INSUFFICIENT';
+  if (!useMatched && levels.evidenceLevel === 'INSUFFICIENT') return null;
+
+  const avgWith = mean(levelsOf(withActivity));
+  const avgWithout = mean(levelsOf(withoutActivity));
+  const n = `n=${withActivity.length} active days vs n=${withoutActivity.length} other days`;
+
+  let statement: string;
+  if (useMatched) {
+    const changeWith = mean(pairs.map((p) => p.a.changeMgdl!))!;
+    const changeWithout = mean(pairs.map((p) => p.b.changeMgdl!))!;
+    statement = `Across ${pairs.length} pairs of comparable dinners (similar carbs and similar glucose before eating), your glucose changed by ${formatChange(changeWith, input.displayUnit)} on days you logged activity soon after dinner and ${formatChange(changeWithout, input.displayUnit)} on days you did not, measured from just before eating.`;
+  } else {
+    const diffText =
+      avgWith !== null && avgWithout !== null
+        ? `${formatDelta(avgWithout - avgWith, input.displayUnit)} ${avgWithout > avgWith ? 'lower' : 'higher'} on days you logged activity after dinner`
+        : 'different';
+    statement = `Your average post-dinner reading was ${diffText} (${n}).`;
   }
-
-  const totalN = withActivity.length + withoutActivity.length;
-  const { test, d, evidenceLevel } = compareGroups(withoutActivity, withActivity, 'comparison');
-  if (evidenceLevel === 'INSUFFICIENT') return null;
-  const avgWith = mean(withActivity);
-  const avgWithout = mean(withoutActivity);
-
-  const diffText =
-    avgWith !== null && avgWithout !== null
-      ? `${formatDelta(avgWithout - avgWith, input.displayUnit)} ${avgWithout > avgWith ? 'lower' : 'higher'} on days you logged activity after dinner`
-      : 'different';
 
   return {
     id: `post-dinner-activity:${periodBounds(input).periodStart}:${periodBounds(input).periodEnd}`,
     kind: 'post-dinner-activity',
-    statement: `Your average post-dinner reading was ${diffText} (n=${withActivity.length} active days vs n=${withoutActivity.length} other days).`,
-    sampleSize: totalN,
-    evidenceLevel,
+    statement,
+    sampleSize: useMatched ? pairs.length * 2 : withActivity.length + withoutActivity.length,
+    evidenceLevel: useMatched ? matched.evidenceLevel : atMostEarly(levels.evidenceLevel),
     source: 'STATISTICAL',
     metrics: {
+      comparedOn: useMatched
+        ? 'change from before the meal, matched meals'
+        : 'level after the meal',
+      ...pairMetrics(pairs, matched.test),
+      ...coverageMetrics(all),
+      excludedActivityDuringReadings: ambiguous,
       avgWithActivityMgdl: avgWith,
       avgWithoutActivityMgdl: avgWithout,
       nWithActivity: withActivity.length,
       nWithoutActivity: withoutActivity.length,
-      ...testMetrics(test, d),
+      ...(useMatched ? {} : testMetrics(levels.test, levels.d)),
     },
-    basis:
-      'Days with a logged dinner, comparing your average post-dinner glucose (60-180 min after) on days with vs without a logged activity in the 4 hours after.',
+    basis: useMatched
+      ? 'Your last logged dinner each day, with a reading before eating. Each active day is matched with an inactive day with a similar amount of carbs and a starting reading within 1 mmol/L (18 mg/dL), using each day once. Activity counts only if it started before the first reading 1 to 3 hours after dinner.'
+      : 'Days with a logged dinner, comparing your average post-dinner glucose (60-180 min after) on days with vs without a logged activity that started between dinner and the first of those readings.',
     ...periodBounds(input),
     caveats: [
+      ...(useMatched ? [] : [LEVEL_ONLY_CAVEAT]),
       'These days may differ in other ways that were not recorded (what was eaten, sleep, stress).',
       'Only logged activity is counted. Unlogged activity is treated as none.',
     ],

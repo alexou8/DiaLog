@@ -14,7 +14,8 @@ import { runAssociations } from './associations';
 import { detectAnomalies, type AnomalyFlag } from './ml/anomaly';
 import { clusterDayPatterns, type DayCluster } from './ml/cluster';
 import { detectTrend, type TrendResult } from './ml/trend';
-import { computeFeatureImportance, type FeatureImportanceResult } from './ml/importance';
+import { analyzeFeatureImportance, type FeatureImportanceResult } from './ml/importance';
+import { buildMealEpisodes, episodeCoverage, type EpisodeCoverage } from './meal-episodes';
 import type { AnalyticsInput } from './types';
 
 export interface SkippedAnalysis {
@@ -37,6 +38,8 @@ export interface DataQualityReport {
   periodDays: number;
   averageGapMinutes: number | null;
   maxGapMinutes: number | null;
+  /** How many meals could be measured from a starting reading, and why others could not. */
+  mealEpisodes: EpisodeCoverage;
   skippedAnalyses: SkippedAnalysis[];
 }
 
@@ -72,7 +75,7 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
   const anomalies = detectAnomalies(input.glucose, { timezone: input.timezone });
   const trend = detectTrend(input);
   const dayPatterns = clusterDayPatterns(input);
-  const featureImportance = computeFeatureImportance(input);
+  const { result: featureImportance, reason: importanceReason } = analyzeFeatureImportance(input);
 
   const skippedAnalyses: SkippedAnalysis[] = [];
 
@@ -94,7 +97,7 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
   if (featureImportance === null) {
     skippedAnalyses.push({
       analysis: 'feature-importance',
-      reason: `Fewer than ${EVIDENCE_THRESHOLDS.model!.early} post-meal readings with enough logged context (carbs, activity, sleep, etc.) to fit a personalised model.`,
+      reason: importanceReason ?? 'Not enough data to compare factors.',
     });
   }
 
@@ -129,6 +132,7 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
     periodDays,
     averageGapMinutes: summary.averageGapMinutes,
     maxGapMinutes: summary.maxGapMinutes,
+    mealEpisodes: episodeCoverage(buildMealEpisodes(input.meals, input.glucose)),
     skippedAnalyses,
   };
 
