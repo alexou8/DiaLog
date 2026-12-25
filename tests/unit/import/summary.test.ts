@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildImportSummary, groupIssues, nothingToAdd } from '@/lib/import/summary';
+import { genericCsvConnector } from '@/lib/import/connectors/generic-csv';
+import { omronConnector } from '@/lib/import/connectors/omron';
 import type { DedupeResult } from '@/lib/import/dedupe';
-import type { ParseResult, RowIssue } from '@/lib/import/types';
+import type { DeviceConnector, ParseResult, RowIssue } from '@/lib/import/types';
 
 describe('groupIssues', () => {
   it('groups by code and sorts by descending frequency', () => {
@@ -66,6 +68,54 @@ describe('buildImportSummary', () => {
     expect(summary.detectedUnit).toBe('MGDL');
     expect(summary.warnings).toEqual(['assumed something']);
     expect(summary.issueGroups).toHaveLength(1);
+  });
+});
+
+describe('a row that was saved without one of its values', () => {
+  const NOTHING_KNOWN = { fresh: [], duplicates: [] };
+  const summarise = async (connector: DeviceConnector, rows: string[][]) =>
+    buildImportSummary(
+      await connector.parse({ filename: 'f.csv', mimeType: 'text/csv', rows }, {}),
+      NOTHING_KNOWN,
+    );
+  const OMRON = [
+    'Date',
+    'Time',
+    'Systolic (mmHg)',
+    'Diastolic (mmHg)',
+    'Pulse (bpm)',
+    'Weight (kg)',
+  ];
+
+  it('is not counted as rejected, and its problem is listed apart', async () => {
+    const summary = await summarise(omronConnector, [
+      OMRON,
+      ['2026-01-05', '08:00', '120', '80', '999', ''], // pressure saved, pulse not
+      ['2026-01-06', '08:00', '122', '81', '66', 'heavy'], // pressure saved, weight not
+      ['2026-01-07', '08:00', '80', '120', '66', ''], // nothing saved
+    ]);
+    expect(summary.rowsRejected).toBe(1);
+    expect(summary.issueGroups.filter((g) => g.partial).map((g) => g.count)).toEqual([1, 1]);
+    expect(summary.issueGroups.filter((g) => !g.partial).map((g) => g.count)).toEqual([1]);
+  });
+
+  it('counts a row with two unusable values once', async () => {
+    const summary = await summarise(omronConnector, [
+      OMRON,
+      ['2026-01-05', '08:00', '80', '120', '66', 'heavy'],
+    ]);
+    expect(summary.rowsTotal).toBe(1);
+    expect(summary.rowsRejected).toBe(1);
+  });
+
+  it('holds for a spreadsheet row whose carbs were saved without its glucose', async () => {
+    const summary = await summarise(genericCsvConnector, [
+      ['timestamp', 'glucose', 'carbs'],
+      ['2026-01-05T08:00:00Z', '110', '30'],
+      ['2026-01-05T12:00:00Z', '', '45'],
+      ['2026-01-05T18:00:00Z', '', ''],
+    ]);
+    expect(summary.rowsRejected).toBe(1);
   });
 });
 

@@ -114,6 +114,8 @@ export interface RowIssue {
   code: RowIssueCode;
   message: string;
   rawRow?: string;
+  /** The row was still saved: only this value was left out. Never counted as a rejected row. */
+  partial?: true;
 }
 
 export interface ParseResult {

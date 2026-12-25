@@ -4,7 +4,7 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { analyzeImportAction, commitImportAction, type ImportState } from '@/lib/actions/import';
 import { fileTooLargeMessage, MAX_IMPORT_BYTES, MAX_IMPORT_LABEL } from '@/lib/import/limits';
-import { nothingToAdd } from '@/lib/import/summary';
+import { nothingToAdd, type IssueGroup } from '@/lib/import/summary';
 import { Button, Callout, Card, CardHeader, Icon } from '@/components/ui';
 import { FormStatus } from '@/components/ui/form';
 
@@ -291,30 +291,14 @@ export function ImportPanel() {
               </div>
             ) : null}
 
-            {summary.issueGroups.length > 0 ? (
-              <details className="mt-4">
-                <summary className="cursor-pointer font-semibold text-brand-ink">
-                  See the rows that were not imported
-                </summary>
-                <div className="mt-3 space-y-3">
-                  {summary.issueGroups.map((group) => (
-                    <div key={group.code} className="rounded-lg border border-line p-3">
-                      <p className="font-medium">
-                        {group.count} {group.count === 1 ? 'row' : 'rows'}:{' '}
-                        {ISSUE_EXPLANATIONS[group.code] ?? group.code}
-                      </p>
-                      <ul className="mt-2 space-y-1 text-sm text-ink-muted">
-                        {group.examples.slice(0, 5).map((issue, index) => (
-                          <li key={index}>
-                            Row {issue.rowNumber}: {issue.message}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            ) : null}
+            <IssueList
+              title="See the rows that were not imported"
+              groups={summary.issueGroups.filter((group) => !group.partial)}
+            />
+            <IssueList
+              title="See the values left out of rows that are otherwise fine"
+              groups={summary.issueGroups.filter((group) => group.partial)}
+            />
 
             {state.preview && state.preview.length > 0 && commit?.stage !== 'committed' ? (
               <div className="mt-4">
@@ -366,5 +350,31 @@ export function ImportPanel() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function IssueList({ title, groups }: { title: string; groups: IssueGroup[] }) {
+  if (groups.length === 0) return null;
+  return (
+    <details className="mt-4">
+      <summary className="cursor-pointer font-semibold text-brand-ink">{title}</summary>
+      <div className="mt-3 space-y-3">
+        {groups.map((group) => (
+          <div key={group.code} className="rounded-lg border border-line p-3">
+            <p className="font-medium">
+              {group.count} {group.count === 1 ? 'row' : 'rows'}:{' '}
+              {ISSUE_EXPLANATIONS[group.code] ?? group.code}
+            </p>
+            <ul className="mt-2 space-y-1 text-sm text-ink-muted">
+              {group.examples.slice(0, 5).map((issue, index) => (
+                <li key={index}>
+                  Row {issue.rowNumber}: {issue.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }

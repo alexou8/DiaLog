@@ -16,7 +16,7 @@
  */
 import { BLOOD_PRESSURE_LIMITS } from '@/lib/domain/blood-pressure';
 import { parseTimestamp } from '../parse';
-import { normalizeGlucoseValue } from '../normalize';
+import { markRowPartial, normalizeGlucoseValue } from '../normalize';
 import { inferGlucoseUnit } from '@/lib/domain/units';
 import type {
   DeviceConnector,
@@ -277,7 +277,8 @@ export const omronConnector: DeviceConnector = {
         }
       }
 
-      if (!produced && !explained) {
+      if (produced) markRowPartial(issues, rowNumber);
+      else if (!explained) {
         issues.push({
           rowNumber,
           code: 'UNSUPPORTED_ROW',

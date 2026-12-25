@@ -182,6 +182,17 @@ export function pushIfStorable(
 }
 
 /**
+ * For rows that can hold several values: call it once the row has been read and
+ * has produced a record. Its issues then cost it a value, not its place, and
+ * must not tell the person that the row was not imported.
+ */
+export function markRowPartial(issues: RowIssue[], rowNumber: number): void {
+  for (let i = issues.length - 1; i >= 0 && issues[i]!.rowNumber === rowNumber; i--) {
+    issues[i] = { ...issues[i]!, partial: true };
+  }
+}
+
+/**
  * Backstop applied to every connector's output by the import service, so a
  * connector that forgets the per-row check still cannot send an unstorable
  * value to Prisma. Records carry no row number, so these issues use row 0

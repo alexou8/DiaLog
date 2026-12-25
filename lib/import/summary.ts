@@ -8,6 +8,8 @@ import type { GlucoseUnit, ParseResult, RowIssue, RowIssueCode } from './types';
 
 export interface IssueGroup {
   code: RowIssueCode;
+  /** True when these rows were saved, without the value the issue is about. */
+  partial: boolean;
   count: number;
   explanation: string;
   /** A handful of representative rows, capped so the summary stays readable. */
@@ -91,22 +93,38 @@ export function nothingToAdd({
   };
 }
 
-/** Groups issues by code, sorted by descending frequency, each with a bounded example list. */
+/**
+ * Groups issues by code and by whether the row was still saved, sorted by
+ * descending frequency, each with a bounded example list.
+ */
 export function groupIssues(issues: readonly RowIssue[]): IssueGroup[] {
-  const byCode = new Map<RowIssueCode, RowIssue[]>();
+  const groups = new Map<string, [RowIssue, ...RowIssue[]]>();
   for (const issue of issues) {
-    const list = byCode.get(issue.code);
+    const key = `${issue.code}:${issue.partial ?? false}`;
+    const list = groups.get(key);
     if (list) list.push(issue);
-    else byCode.set(issue.code, [issue]);
+    else groups.set(key, [issue]);
   }
-  return [...byCode.entries()]
-    .map(([code, list]) => ({
-      code,
+  return [...groups.values()]
+    .map((list) => ({
+      code: list[0].code,
+      partial: list[0].partial ?? false,
       count: list.length,
-      explanation: ISSUE_EXPLANATIONS[code],
+      explanation: ISSUE_EXPLANATIONS[list[0].code],
       examples: list.slice(0, MAX_EXAMPLES_PER_CODE),
     }))
     .sort((a, b) => b.count - a.count);
+}
+
+/**
+ * Rows of the file that gave no record. A row with two unusable values is one
+ * row, and a row that was saved without one of its values is none. Row 0 means
+ * "row unknown" (see `enforceStorageConstraints`), so each of those counts.
+ */
+function countRejectedRows(issues: readonly RowIssue[]): number {
+  const rejected = issues.filter((issue) => !issue.partial);
+  const known = rejected.filter((issue) => issue.rowNumber > 0);
+  return new Set(known.map((issue) => issue.rowNumber)).size + (rejected.length - known.length);
 }
 
 /**
@@ -118,7 +136,7 @@ export function buildImportSummary(parseResult: ParseResult, dedupe: DedupeResul
     rowsTotal: parseResult.rowsTotal,
     rowsImported: dedupe.fresh.length,
     rowsDuplicate: dedupe.duplicates.length,
-    rowsRejected: parseResult.issues.length,
+    rowsRejected: countRejectedRows(parseResult.issues),
     detectedUnit: parseResult.detectedUnit,
     warnings: parseResult.warnings,
     issueGroups: groupIssues(parseResult.issues),
