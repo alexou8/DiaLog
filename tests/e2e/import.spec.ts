@@ -100,6 +100,25 @@ test.describe('import', () => {
     expect(await countRecordRows(page, '/app/history?type=glucose')).toBe(afterFirstImport);
   });
 
+  test('a file whose rows are all rejected is never described as already imported', async ({
+    page,
+  }) => {
+    await page.goto('/app/import');
+    await page.getByLabel(/Choose a file/).setInputFiles({
+      name: 'omron-rejected.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'Date,Time,SYS(mmHg),DIA(mmHg),Pulse(bpm)\n20/01/2026,08:00,820,80,65\n21/01/2026,08:05,80,118,70\n',
+      ),
+    });
+    await page.getByRole('button', { name: 'Check this file' }).click();
+
+    await expect(page.getByText('Nothing could be imported')).toBeVisible();
+    await expect(page.getByText(/none of this file is in DiaLog/)).toBeVisible();
+    await expect(page.getByText(/Every record in this file is already in DiaLog/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Import \d+ record/ })).toHaveCount(0);
+  });
+
   test('uploading a malformed file shows a clear, non-crashing error', async ({ page }) => {
     await page.goto('/app/import');
     await page.getByLabel(/Choose a file/).setInputFiles(MALFORMED);

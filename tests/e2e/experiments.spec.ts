@@ -260,6 +260,8 @@ test('a finished experiment opens once, with a chart, a table and every day acco
   await checkPage(page, 'result at 390px, dark');
 
   await page.goto('/app/experiments');
-  await expect(page.getByRole('listitem').filter({ hasText: 'Supported' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: '6 pairs of days' })).toContainText(
+    'Supported',
+  );
   await context.close();
 });

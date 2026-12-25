@@ -54,7 +54,8 @@ test.describe('public demo', () => {
     await slider.focus();
     await page.keyboard.press('End');
     await expect(slider).toHaveAttribute('aria-valuetext', '90 days of history');
-    await expect(page.getByRole('status').first()).toContainText('90 days of history');
+    // The page has one live region per demo, so pick this one by its words.
+    await expect(page.getByRole('status').filter({ hasText: '90 days of history' })).toHaveCount(1);
     await page.keyboard.press('Home');
     await expect(slider).toHaveAttribute('aria-valuetext', '1 day of history');
   });

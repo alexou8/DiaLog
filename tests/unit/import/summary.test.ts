@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildImportSummary, groupIssues } from '@/lib/import/summary';
+import { buildImportSummary, groupIssues, nothingToAdd } from '@/lib/import/summary';
 import type { DedupeResult } from '@/lib/import/dedupe';
 import type { ParseResult, RowIssue } from '@/lib/import/types';
 
@@ -66,5 +66,44 @@ describe('buildImportSummary', () => {
     expect(summary.detectedUnit).toBe('MGDL');
     expect(summary.warnings).toEqual(['assumed something']);
     expect(summary.issueGroups).toHaveLength(1);
+  });
+});
+
+describe('nothingToAdd', () => {
+  const counts = (rowsImported: number, rowsDuplicate: number, rowsRejected: number) => ({
+    rowsImported,
+    rowsDuplicate,
+    rowsRejected,
+  });
+
+  it('is silent while there is something to import', () => {
+    expect(nothingToAdd(counts(1, 4, 2))).toBeNull();
+  });
+
+  it('says everything is already stored only when that is true', () => {
+    expect(nothingToAdd(counts(0, 5, 0))?.message).toMatch(/every record .* already in DiaLog/i);
+  });
+
+  // A file whose every row was rejected used to be described as "Every record
+  // in this file is already in DiaLog", so someone could delete their only
+  // copy believing it was saved.
+  it('never calls rejected rows already imported', () => {
+    const allRejected = nothingToAdd(counts(0, 0, 5));
+    expect(allRejected?.message).toMatch(/could not be read/i);
+    expect(allRejected?.message).toMatch(/none of this file is in DiaLog/i);
+    expect(`${allRejected?.title} ${allRejected?.message}`).not.toMatch(/already/i);
+  });
+
+  it('separates the stored rows from the rejected ones in a mixed file', () => {
+    const mixed = nothingToAdd(counts(0, 3, 1));
+    expect(mixed?.message).toMatch(/3 records .*already in DiaLog/i);
+    expect(mixed?.message).toMatch(/1 other row could not be read/i);
+    expect(mixed?.message).not.toMatch(/every record/i);
+  });
+
+  it('says when a file holds no records at all', () => {
+    const empty = nothingToAdd(counts(0, 0, 0));
+    expect(empty?.message).toMatch(/no records/i);
+    expect(empty?.message).not.toMatch(/already/i);
   });
 });

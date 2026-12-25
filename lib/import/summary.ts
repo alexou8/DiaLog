@@ -40,6 +40,57 @@ const ISSUE_EXPLANATIONS: Record<RowIssueCode, string> = {
 
 const MAX_EXAMPLES_PER_CODE = 5;
 
+export interface NothingToAdd {
+  tone: 'info' | 'notice';
+  title: string;
+  message: string;
+}
+
+/**
+ * What to tell the person when a checked file adds nothing, or null when it
+ * adds something. "Already in DiaLog" is claimed only for rows that matched a
+ * stored record: a rejected row is not saved anywhere, and saying otherwise
+ * could cost someone their only copy.
+ */
+export function nothingToAdd({
+  rowsImported,
+  rowsDuplicate,
+  rowsRejected,
+}: Pick<ImportSummary, 'rowsImported' | 'rowsDuplicate' | 'rowsRejected'>): NothingToAdd | null {
+  if (rowsImported > 0) return null;
+  if (rowsDuplicate > 0 && rowsRejected === 0) {
+    return {
+      tone: 'info',
+      title: 'Nothing new to add',
+      message:
+        'Every record in this file is already in DiaLog, so there is nothing to import. Your existing records have been left exactly as they were.',
+    };
+  }
+  if (rowsDuplicate > 0) {
+    const stored = rowsDuplicate === 1 ? '1 record is' : `${rowsDuplicate} records are`;
+    const rejected = rowsRejected === 1 ? '1 other row' : `${rowsRejected} other rows`;
+    return {
+      tone: 'notice',
+      title: 'Nothing new to add',
+      message: `${stored} already in DiaLog. ${rejected} could not be read and will not be saved. The list above gives the reason for each.`,
+    };
+  }
+  if (rowsRejected > 0) {
+    return {
+      tone: 'notice',
+      title: 'Nothing could be imported',
+      message:
+        'The rows in this file could not be read, so none of this file is in DiaLog. Keep the file. The list above gives the reason for each row.',
+    };
+  }
+  return {
+    tone: 'notice',
+    title: 'No records found',
+    message:
+      'DiaLog found no records it can store in this file. Check that you exported your readings, not only a summary or a report.',
+  };
+}
+
 /** Groups issues by code, sorted by descending frequency, each with a bounded example list. */
 export function groupIssues(issues: readonly RowIssue[]): IssueGroup[] {
   const byCode = new Map<RowIssueCode, RowIssue[]>();

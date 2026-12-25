@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { analyzeImportAction, commitImportAction, type ImportState } from '@/lib/actions/import';
 import { fileTooLargeMessage, MAX_IMPORT_BYTES, MAX_IMPORT_LABEL } from '@/lib/import/limits';
+import { nothingToAdd } from '@/lib/import/summary';
 import { Button, Callout, Card, CardHeader, Icon } from '@/components/ui';
 import { FormStatus } from '@/components/ui/form';
 
@@ -12,7 +13,7 @@ const ISSUE_EXPLANATIONS: Record<string, string> = {
   INVALID_TIMESTAMP: 'The date could not be understood.',
   FUTURE_TIMESTAMP: 'The date was in the future, which usually means the device clock was wrong.',
   MISSING_VALUE: 'The row had no reading in it.',
-  INVALID_VALUE: 'The value was not a number.',
+  INVALID_VALUE: 'The value was not a number DiaLog could use.',
   OUT_OF_RANGE: 'The value was outside the range a real reading can be.',
   UNKNOWN_UNIT: 'DiaLog could not tell whether the value was mmol/L or mg/dL.',
   UNSUPPORTED_ROW: 'This kind of row is not something DiaLog stores.',
@@ -108,10 +109,10 @@ export function ImportPanel() {
   const state = commit?.stage === 'committed' ? commit : analysis;
   const summary = state?.summary;
   const reviewed = analysis?.stage === 'reviewed' && commit?.stage !== 'committed';
-  // Offering "Import 0 records" when every row is already stored is a button
-  // that does nothing; say so instead.
+  // Offering "Import 0 records" would be a button that does nothing; say why
+  // there is nothing to add instead.
   const readyToImport = reviewed && (analysis?.summary?.rowsImported ?? 0) > 0;
-  const nothingNewToImport = reviewed && (analysis?.summary?.rowsImported ?? 0) === 0;
+  const emptyResult = reviewed && analysis?.summary ? nothingToAdd(analysis.summary) : null;
 
   /**
    * Records the file picked in `input`. Shared by the change handler and the
@@ -337,11 +338,10 @@ export function ImportPanel() {
               </form>
             ) : null}
 
-            {nothingNewToImport ? (
+            {emptyResult ? (
               <div className="mt-6">
-                <Callout tone="info" icon="info" title="Nothing new to add">
-                  Every record in this file is already in DiaLog, so there is nothing to import.
-                  Your existing records have been left exactly as they were.
+                <Callout tone={emptyResult.tone} icon="info" title={emptyResult.title}>
+                  {emptyResult.message}
                 </Callout>
               </div>
             ) : null}
