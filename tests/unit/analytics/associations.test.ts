@@ -172,6 +172,72 @@ describe('sleepDurationComparison', () => {
   });
 });
 
+describe('what a comparison may count and claim', () => {
+  const HOUR = 3_600_000;
+
+  it('counts a reading once when two sleeps end within six hours before it', () => {
+    const sleep: SleepPoint[] = [];
+    const glucose: GlucosePoint[] = [];
+    const add = (from: number, to: number) =>
+      sleep.push({
+        id: `s-${sleep.length}`,
+        takenAt: new Date(from),
+        endedAt: new Date(to),
+        durationMin: (to - from) / 60_000,
+        quality: null,
+      });
+    for (let i = 0; i < 6; i++) {
+      // 20:30 to 23:30, then 23:45 to 03:30 the next date. One reading at 04:00.
+      const midnight = Date.UTC(2026, 0, 2 + i * 2);
+      add(midnight - 3.5 * HOUR, midnight - 0.5 * HOUR);
+      add(midnight - 0.25 * HOUR, midnight + 3.5 * HOUR);
+      glucose.push(glucoseAt(new Date(midnight + 4 * HOUR).toISOString(), 150 + i));
+      // A full night on the date after.
+      add(midnight + 23 * HOUR, midnight + 31 * HOUR);
+      glucose.push(glucoseAt(new Date(midnight + 32 * HOUR).toISOString(), 110 + i));
+    }
+    const finding = sleepDurationComparison(baseInput({ sleep, glucose }))!;
+    expect(finding.metrics).toMatchObject({ nShort: 6, nAdequate: 6 });
+    expect(finding.sampleSize).toBe(glucose.length);
+  });
+
+  it.each([0, 0.3])('gives no direction to dinners that differ by %d mg/dL', (gap) => {
+    const meals: MealPoint[] = [];
+    const glucose: GlucosePoint[] = [];
+    const exercise: ExercisePoint[] = [];
+    for (let day = 1; day <= 8; day++) {
+      const dinner = Date.UTC(2026, 0, day, 18);
+      const active = day % 2 === 0;
+      meals.push({
+        id: `dinner-${day}`,
+        takenAt: new Date(dinner),
+        mealType: 'DINNER',
+        carbsG: null,
+        description: '',
+      });
+      if (active) {
+        exercise.push({
+          id: `walk-${day}`,
+          takenAt: new Date(dinner + 0.5 * HOUR),
+          endedAt: new Date(dinner + 0.75 * HOUR),
+          durationMin: 15,
+          activity: 'Walk',
+        } as ExercisePoint);
+      }
+      glucose.push(
+        glucoseAt(
+          new Date(dinner + 1.5 * HOUR).toISOString(),
+          140 + (Math.ceil(day / 2) % 3) + (active ? gap : 0),
+        ),
+      );
+    }
+    const finding = postDinnerActivityComparison(baseInput({ meals, glucose, exercise }))!;
+    expect(finding.statement).toContain('about the same');
+    expect(finding.statement).not.toMatch(/lower|higher/);
+    expect(finding.statement).toContain(finding.figures[0]!.text);
+  });
+});
+
 describe('fastingWeekdayVsWeekend', () => {
   it('returns null without enough fasting readings', () => {
     expect(fastingWeekdayVsWeekend(baseInput())).toBeNull();

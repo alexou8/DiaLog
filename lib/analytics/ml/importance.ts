@@ -37,7 +37,7 @@ import { mean, stdDev } from '../stats';
 import { computeGlucoseFeatures } from '../features';
 import { buildMealEpisodes, type MealEpisode } from '../meal-episodes';
 import type { AnalyticsInput, GlucosePoint } from '../types';
-import { mulberry32 } from './cluster';
+import { mulberry32 } from '@/lib/domain/random';
 
 const CANDIDATE_PREDICTORS = [
   'lastMealCarbsG',
@@ -95,16 +95,18 @@ export interface FeatureImportanceResult {
 
 /**
  * What a factor's coefficient says, in words. A model fitted on the change from
- * before the meal knows nothing about the level: a smaller rise can still end
- * at a higher level. Nor is it always a rise, so the words do not say so.
+ * before the meal knows nothing about the level: 200 to 160 is a lower change
+ * than 120 to 100, and finishes higher. Nor is it always a rise. A coefficient
+ * that rounds to 0.00, which is how it is shown, gets no direction.
  */
 export function describeDirection(
   outcome: FeatureImportanceResult['outcome'],
   coefficient: number,
 ): string {
+  if (Math.abs(coefficient) < 0.005) return 'no difference either way';
   const way = coefficient > 0 ? 'higher' : 'lower';
   return outcome.startsWith('change')
-    ? `glucose ending ${way}, measured from before the meal`
+    ? `a ${way} change in glucose from before the meal`
     : `${way} glucose after meals`;
 }
 

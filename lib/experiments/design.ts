@@ -10,7 +10,7 @@
  * than an observation, and it is also the entire basis of the statistics in
  * analysis.ts: no distribution is assumed anywhere.
  */
-import { mulberry32 } from '@/lib/analytics/ml/cluster';
+import { mulberry32 } from '@/lib/domain/random';
 import { MEAL_EPISODE_RULES } from '@/lib/analytics/meal-episodes';
 import { dayKeyInZone, zonedDateToUtc } from '@/lib/domain/time';
 import type { HabitId } from './habits';

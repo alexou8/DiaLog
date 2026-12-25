@@ -115,6 +115,7 @@ function describeInterval(low: number, high: number, unit: GlucoseUnit): string 
   const number = (v: number) => size(v).split(' ')[0];
   // An end that rounds to zero reads oddly as "between 0.0 and 2.0 smaller".
   const nil = (v: number) => Number.parseFloat(size(v)) === 0;
+  if (nil(low) && nil(high)) return 'almost no difference either way';
   if (nil(high) && low < 0) return `anywhere from almost no difference to ${size(low)} lower`;
   if (nil(low) && high > 0) return `anywhere from almost no difference to ${size(high)} higher`;
   if (high <= 0) return `between ${number(high)} and ${size(low)} lower`;
@@ -137,23 +138,31 @@ export function describeResult(
   // nothing about how large a rise might be, so when the habit days came out
   // higher that is said, with its size, rather than folded into "small".
   const gap = analysis.differenceMgdl === null ? '' : formatDelta(analysis.differenceMgdl, unit);
-  const higherBy = (analysis.differenceMgdl ?? 0) > 0 && Number.parseFloat(gap) > 0 ? gap : null;
+  // Too small to show in this unit, so it is given no direction anywhere.
+  const same = Number.parseFloat(gap) === 0;
+  const higherBy = (analysis.differenceMgdl ?? 0) > 0 && !same ? gap : null;
 
   // The measurement is a signed change, so "rose more" is true only when both
-  // kinds of day went up. A fall of 20 against a fall of 40 is not a rise.
+  // kinds of day went up. Otherwise the change itself is called lower or
+  // higher, never where glucose finished: 200 to 160 is a lower change than 120
+  // to 100, and finishes higher.
   const { habitMeanMgdl, usualMeanMgdl } = analysis;
   const rose = (habitMeanMgdl ?? 0) > 0 && (usualMeanMgdl ?? 0) > 0;
   const worthwhileDrop = rose
     ? `a drop of ${worthwhile} or more`
-    : `a result ${worthwhile} or more lower`;
-  const onHabitDays = `after ${habit.mealName} on ${habit.habitDays}`;
+    : `a change ${worthwhile} or more lower`;
   const compared = (whenRising: string, otherwise: string) =>
     rose
-      ? `your glucose rose ${whenRising} ${onHabitDays}`
-      : `your glucose ended ${otherwise} ${onHabitDays}, measured from before eating`;
+      ? `your glucose rose ${whenRising} after ${habit.mealName} on ${habit.habitDays}`
+      : `your glucose change after ${habit.mealName} was ${otherwise} on ${habit.habitDays}, measured from before eating`;
+  const aboutTheSame = `the change after ${habit.mealName} was about the same on ${habit.habitDays} and ${habit.usualDays}`;
   const headlines: Record<ExperimentAnalysis['reason'], string> = {
-    'smaller-rise': `Supported: ${compared('less', 'lower')}.`,
-    'larger-rise': `Not supported: ${compared('more, not less,', 'higher, not lower,')}.`,
+    'smaller-rise': same
+      ? `Supported, but too small to show: ${aboutTheSame}.`
+      : `Supported: ${compared('less', 'lower')}.`,
+    'larger-rise': same
+      ? `Not supported: ${aboutTheSame}.`
+      : `Not supported: ${compared('more, not less,', 'higher, not lower,')}.`,
     'no-worthwhile-drop': higherBy
       ? `Not supported: ${compared(`${higherBy} more`, `${higherBy} higher`)}, and ${worthwhileDrop} is unlikely.`
       : `Not supported: ${worthwhileDrop} is unlikely.`,
@@ -170,19 +179,16 @@ export function describeResult(
   if (analysis.differenceMgdl === null) {
     finding = 'No pair of days was measured on both sides, so there is no difference to report.';
   } else {
-    const difference = formatDelta(analysis.differenceMgdl, unit);
-    const direction = analysis.differenceMgdl <= 0 ? 'lower' : 'higher';
-    const same = Number.parseFloat(difference) === 0;
-    estimate = same ? 'Almost none' : `${difference} ${direction}`;
+    const direction = analysis.differenceMgdl < 0 ? 'lower' : 'higher';
+    estimate = same ? 'Almost none' : `${gap} ${direction}`;
     finding =
       `Across ${pairs(completeBlocks)}, the average change from before ${habit.mealName} was ${formatChange(analysis.habitMeanMgdl!, unit)} on ${habit.habitDays} and ${formatChange(analysis.usualMeanMgdl!, unit)} on ${habit.usualDays}: ` +
-      (same ? 'no difference to speak of.' : `${difference} ${direction}.`) +
+      (same ? 'no difference to speak of.' : `${gap} ${direction}.`) +
       (interval
         ? ` The plausible range (95% interval) is ${range}.`
         : ' With this few pairs there is no meaningful range to give.');
   }
 
-  const capitalised = habit.habitDays.charAt(0).toUpperCase() + habit.habitDays.slice(1);
   const p = analysis.pValue === null ? '' : formatP(analysis.pValue);
   const meanings: Record<ExperimentAnalysis['reason'], string> = {
     'smaller-rise':
@@ -190,12 +196,14 @@ export function describeResult(
       (interval && interval.low > -worthwhileMgdl
         ? ` The difference is real by that rule but small: under ${worthwhile}, the size this plan set out to find.`
         : ''),
-    'larger-rise': `The difference went the other way from the question, and a random order of days would give a gap this large with probability ${p}.`,
+    'larger-rise': `${same ? 'The difference is too small to show here' : 'The difference went the other way from the question'}, and a random order of days would give a gap this large with probability ${p}.`,
     'no-worthwhile-drop':
       `The range leaves out ${worthwhileDrop}, the size this plan set out to find.` +
-      (interval && interval.low < 0 ? ` ${capitalised} may still be a little lower.` : '') +
+      (interval && interval.low < 0 && Number.parseFloat(formatDelta(interval.low, unit)) > 0
+        ? ` The change on ${habit.habitDays} may still be a little lower.`
+        : '') +
       (higherBy && interval
-        ? ` They may be higher still: the range reaches ${formatDelta(interval.high, unit)} higher, and chance alone could give a gap this large with probability ${p}.`
+        ? ` The change may be higher still: the range reaches ${formatDelta(interval.high, unit)} higher, and chance alone could give a gap this large with probability ${p}.`
         : ''),
     'interval-too-wide': `The range still includes both no difference and ${worthwhileDrop}, so these days fit either answer (p = ${p}). That is not the same as showing the habit does nothing.`,
     'too-few-blocks': `The plan needed ${needed} complete pairs out of ${plannedBlocks} before it would answer, and ${completeBlocks} had a usable reading on both days. That minimum was fixed before the first day.`,

@@ -358,7 +358,11 @@ export function postDinnerActivityComparison(input: AnalyticsInput): SourcedFind
     const text = formatDelta(gap.value, unit);
     const smaller = Math.min(withActivity.length, withoutActivity.length);
     figures.push(stated('difference between active and other days', text, gap, smaller));
-    statement = `Your average post-dinner reading was ${text} ${gap.value > 0 ? 'lower' : 'higher'} on days you logged activity after dinner (${n}).`;
+    // "0 mg/dL higher" would name a direction the number does not have.
+    statement =
+      Number.parseFloat(text) === 0
+        ? `Your average post-dinner reading was about the same on days you logged activity after dinner as on other days, a difference of ${text} (${n}).`
+        : `Your average post-dinner reading was ${text} ${gap.value > 0 ? 'lower' : 'higher'} on days you logged activity after dinner (${n}).`;
   }
 
   return {
@@ -394,26 +398,50 @@ export function postDinnerActivityComparison(input: AnalyticsInput): SourcedFind
   };
 }
 
-/** Readings after nights of short (<6h) vs adequate (>=7h) sleep, using the morning glucose average that follows. */
-export function sleepDurationComparison(input: AnalyticsInput): SourcedFinding | null {
-  const shortDayAverages: Measured[] = [];
-  const adequateDayAverages: Measured[] = [];
+const MORNING_MS = 6 * 60 * 60_000;
 
-  // One value per morning. A nap, or a night an older import stored as several
-  // stages, ends near the same readings as the night itself, and counting each
-  // would make one reading look like several independent mornings.
+/**
+ * The sleeps to compare, with no reading in the morning of two of them.
+ *
+ * A nap, or a night an older import stored as several stages, ends near the
+ * same readings as the night itself, and counting each would make one reading
+ * look like several independent mornings. So: the longest sleep of each waking
+ * day, and of those, only ones whose mornings do not meet, longest first. The
+ * second step matters around midnight, where two parts of one night can end on
+ * different dates.
+ */
+function separateNights(input: AnalyticsInput): SleepPoint[] {
   const longest = new Map<string, SleepPoint>();
   for (const s of input.sleep) {
     const key = dayKey(s.endedAt, input.timezone);
     if (s.durationMin > (longest.get(key)?.durationMin ?? 0)) longest.set(key, s);
   }
+  // At most one sleep per date is left, and mornings are shorter than a day, so
+  // only the dates on either side can clash.
+  const DAY_MS = 24 * 60 * 60_000;
+  const kept = new Map<number, number[]>();
+  const nights: SleepPoint[] = [];
+  for (const s of [...longest.values()].sort((a, b) => b.durationMin - a.durationMin)) {
+    const wake = s.endedAt.getTime();
+    const day = Math.floor(wake / DAY_MS);
+    const nearby = [day - 1, day, day + 1].flatMap((d) => kept.get(d) ?? []);
+    if (nearby.some((other) => Math.abs(other - wake) <= MORNING_MS)) continue;
+    kept.set(day, [...(kept.get(day) ?? []), wake]);
+    nights.push(s);
+  }
+  return nights;
+}
 
-  for (const s of longest.values()) {
+/** Readings after nights of short (<6h) vs adequate (>=7h) sleep, using the morning glucose average that follows. */
+export function sleepDurationComparison(input: AnalyticsInput): SourcedFinding | null {
+  const shortDayAverages: Measured[] = [];
+  const adequateDayAverages: Measured[] = [];
+
+  for (const s of separateNights(input)) {
     const hours = s.durationMin / 60;
     if (hours >= 6 && hours < 7) continue; // ambiguous middle band, excluded for a cleaner comparison
     const morningStart = s.endedAt.getTime();
-    const morningEnd = morningStart + 6 * 60 * 60_000; // 6h window after waking
-    const avg = windowMean(input.glucose, morningStart, morningEnd);
+    const avg = windowMean(input.glucose, morningStart, morningStart + MORNING_MS);
     if (avg === null) continue;
     (hours < 6 ? shortDayAverages : adequateDayAverages).push(avg);
   }
@@ -449,7 +477,7 @@ export function sleepDurationComparison(input: AnalyticsInput): SourcedFinding |
       ...testMetrics(test, d),
     },
     basis:
-      'Nights with a logged sleep session, comparing your average glucose in the 6 hours after waking on nights under 6h sleep vs nights of 7h or more.',
+      'Nights with a logged sleep session, one per morning, comparing your average glucose in the 6 hours after waking on nights under 6h sleep vs nights of 7h or more.',
     ...periodBounds(input),
     caveats: [
       'Sleep duration is self-logged and may not reflect actual sleep quality.',

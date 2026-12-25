@@ -8,7 +8,7 @@
  * including the ones the seed left unlogged.
  */
 import type { Prisma } from '@prisma/client';
-import { mulberry32 } from '@/lib/analytics/ml/cluster';
+import { mulberry32 } from '@/lib/domain/random';
 import { analyzeExperiment } from '@/lib/experiments/analysis';
 import { addDays, buildSchedule, daySettledAt, planSnapshot } from '@/lib/experiments/design';
 import { HABITS } from '@/lib/experiments/habits';

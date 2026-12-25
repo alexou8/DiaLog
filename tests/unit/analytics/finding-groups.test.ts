@@ -103,13 +103,13 @@ describe('the direction of a ranked factor', () => {
   it('names a change as a change, and a level as a level', () => {
     const change = 'change in glucose from before the meal (60-180 min after)';
     const level = 'post-meal glucose level (60-180 min after a meal)';
-    expect(describeDirection(change, 0.4)).toBe(
-      'glucose ending higher, measured from before the meal',
-    );
-    expect(describeDirection(change, -0.4)).toBe(
-      'glucose ending lower, measured from before the meal',
-    );
+    // 200 to 160 is a lower change than 120 to 100 and a higher finish, so a
+    // model of the change must not say where glucose ended.
+    expect(describeDirection(change, 0.4)).toBe('a higher change in glucose from before the meal');
+    expect(describeDirection(change, -0.4)).toBe('a lower change in glucose from before the meal');
     expect(describeDirection(level, 0.4)).toBe('higher glucose after meals');
     expect(describeDirection(level, -0.4)).toBe('lower glucose after meals');
+    expect(describeDirection(change, 0)).toBe('no difference either way');
+    expect(describeDirection(level, 0.004)).toBe('no difference either way');
   });
 });

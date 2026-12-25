@@ -6,8 +6,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDemoTally,
   DEMO_BLOCKS,
+  DEMO_EFFECT_NAMES,
   DEMO_EFFECTS,
   DEMO_REPEATS,
+  demoEffectFrom,
   runDemoExperiment,
 } from '@/lib/demo/experiment-demo';
 import { ALPHA, WORTHWHILE_DIFFERENCE_MGDL } from '@/lib/experiments/design';
@@ -23,6 +25,15 @@ describe('the demo experiment', () => {
     expect(runDemoExperiment(36, 8, 1).analysis.verdict).toBe('supported');
     expect(runDemoExperiment(18, 8, 1).analysis.verdict).toBe('inconclusive');
     expect(runDemoExperiment(36, 4, 1).analysis.verdict).toBe('inconclusive');
+  });
+
+  it('opens on the effect an address names, and only on one that exists', () => {
+    for (const effect of DEMO_EFFECTS) {
+      expect(demoEffectFrom(DEMO_EFFECT_NAMES[effect])).toBe(effect);
+    }
+    for (const unknown of [null, '', '18', 'STRONG', 'toString', '<script>']) {
+      expect(demoEffectFrom(unknown)).toBe(36);
+    }
   });
 
   it('gives a different one of the three answers for each effect the landing page offers', () => {

@@ -6,7 +6,7 @@ export function Estimate({ text, habit }: { text: ResultText; habit: Habit }) {
   return (
     <dl>
       <dt className="text-sm text-ink-muted">
-        Estimated difference, {habit.habitDays} against {habit.usualDays}
+        Difference in glucose change, {habit.habitDays} against {habit.usualDays}
       </dt>
       <dd className="dl-numeric text-3xl font-semibold tracking-tight">{text.estimate}</dd>
       <dt className="mt-2 text-sm text-ink-muted">Plausible range (95% interval)</dt>

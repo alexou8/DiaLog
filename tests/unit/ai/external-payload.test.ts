@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '@prisma/client';
 import { answerQuestion } from '@/lib/ai/pipeline';
-import { mulberry32 } from '@/lib/analytics/ml/cluster';
+import { mulberry32 } from '@/lib/domain/random';
 import { runAnalytics, type AnalyticsResult } from '@/lib/analytics/engine';
 import type { ExternalBundle } from '@/lib/ai/external-bundle';
 import type { ReadingWeights } from '@/lib/analytics/figures';
@@ -85,6 +85,29 @@ async function payloadFor(
   return provider.sent;
 }
 
+/**
+ * Every number in the whole request, as a number. Dates are taken out first:
+ * searching the text for "211" also finds it in a clock reading of 12.211Z.
+ */
+function numbersIn(sent: string): number[] {
+  const text = sent.replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?/g, ' ');
+  return (text.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+}
+
+/** Sent as it is, or rounded the way the app shows it. */
+const reveals = (sent: string, value: number): boolean =>
+  numbersIn(sent).some((n) => n === value || n === Math.round(value));
+
+describe('reading the numbers of a request', () => {
+  it('finds a number however it is written, and not inside a date', () => {
+    const sent = '{"at":"2026-12-25T21:10:12.211Z","day":"2026-02-11","text":"+77.5 mg/dL, n=8"}';
+    expect(numbersIn(sent)).toEqual([77.5, 8]);
+    expect(reveals(sent, 211)).toBe(false);
+    expect(reveals('average 211 mg/dL', 211)).toBe(true);
+    expect(reveals('average 212 mg/dL', 211.6)).toBe(true);
+  });
+});
+
 describe('numbers with fewer records than the finding they came with', () => {
   it('keeps back a change measured in one meal when the levels cover five', async () => {
     const input = emptyInput();
@@ -96,7 +119,7 @@ describe('numbers with fewer records than the finding they came with', () => {
       reading(input, at + 90 * MIN, i === 0 ? 123.25 : i === 5 ? 177.5 : 140);
     }
     const sent = await payloadFor(input);
-    for (const single of ['23.25', '77.5', '54.25']) expect(sent).not.toContain(single);
+    for (const single of [23.25, 77.5, 54.25]) expect(reveals(sent, single)).toBe(false);
   });
 
   it('keeps back an average of five nights that is one morning reading', async () => {
@@ -111,7 +134,7 @@ describe('numbers with fewer records than the finding they came with', () => {
       sleep(input, wake - 8 * 60 * MIN, wake);
       reading(input, wake + 30 * MIN, 120);
     }
-    expect(await payloadFor(input)).not.toContain('211');
+    expect(reveals(await payloadFor(input), 211)).toBe(false);
   });
 
   it('keeps back the difference between two averages when it is one reading', async () => {

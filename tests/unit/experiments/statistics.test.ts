@@ -26,7 +26,7 @@ import {
   WORTHWHILE_DIFFERENCE_MGDL,
 } from '@/lib/experiments/design';
 import { MEAL_EPISODE_RULES } from '@/lib/analytics/meal-episodes';
-import { mulberry32 } from '@/lib/analytics/ml/cluster';
+import { mulberry32 } from '@/lib/domain/random';
 
 const plan = (blocks: number) => ({
   blocks,

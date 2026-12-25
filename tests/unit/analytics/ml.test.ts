@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectAnomalies } from '@/lib/analytics/ml/anomaly';
-import {
-  buildDayFeatureVectors,
-  clusterDayPatterns,
-  kmeans,
-  mulberry32,
-} from '@/lib/analytics/ml/cluster';
+import { buildDayFeatureVectors, clusterDayPatterns, kmeans } from '@/lib/analytics/ml/cluster';
 import { detectTrend } from '@/lib/analytics/ml/trend';
 import { computeFeatureImportance } from '@/lib/analytics/ml/importance';
 import type { AnalyticsInput, ExercisePoint, GlucosePoint, MealPoint } from '@/lib/analytics/types';
@@ -60,16 +55,6 @@ describe('detectAnomalies', () => {
 
   it('handles empty input', () => {
     expect(detectAnomalies([], { timezone: TZ })).toEqual([]);
-  });
-});
-
-describe('mulberry32', () => {
-  it('is deterministic for a fixed seed', () => {
-    const a = mulberry32(7);
-    const b = mulberry32(7);
-    const seqA = [a(), a(), a()];
-    const seqB = [b(), b(), b()];
-    expect(seqA).toEqual(seqB);
   });
 });
 

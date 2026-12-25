@@ -9,7 +9,7 @@ import {
   validateChronologically,
   type MealRow,
 } from '@/lib/analytics/ml/importance';
-import { mulberry32 } from '@/lib/analytics/ml/cluster';
+import { mulberry32 } from '@/lib/domain/random';
 import { runAnalytics } from '@/lib/analytics/engine';
 import type { AnalyticsInput, GlucosePoint, MealPoint } from '@/lib/analytics/types';
 import { DEFAULT_TARGET_RANGE } from '@/lib/domain/thresholds';

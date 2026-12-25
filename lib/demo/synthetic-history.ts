@@ -19,7 +19,7 @@
  * one in the middle, silently changes every record after it.
  */
 import type { GlucoseContext, Intensity, MealType } from '@prisma/client';
-import { mulberry32 } from '@/lib/analytics/ml/cluster';
+import { mulberry32 } from '@/lib/domain/random';
 import { demoPlan, FIRST_DAY_AGO, type DemoPlanDay } from './synthetic-experiment';
 
 export const SYNTHETIC_DAYS = 90;

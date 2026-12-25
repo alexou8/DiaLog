@@ -178,7 +178,7 @@ describe('a verdict that rules out a worthwhile drop', () => {
       expect(all).not.toMatch(/if there is a difference|probably smaller than|no difference/i);
       expect(text.headline).toMatch(/rose \d+ mg\/dL more .* on walk days/);
       expect(text.headline).toMatch(/drop of 18 mg\/dL or more is unlikely/);
-      expect(text.meaning).toMatch(/They may be higher still/);
+      expect(text.meaning).toMatch(/The change may be higher still/);
     }
   });
 
@@ -227,16 +227,77 @@ describe('glucose that fell after eating', () => {
     expect(text.reason).toBe(reason);
     expect(Object.values(text).slice(1).join(' ')).not.toMatch(/\brose|\brise/);
     expect(text.headline).toContain(
-      reason === 'larger-rise' ? 'ended higher, not lower,' : 'ended lower',
+      reason === 'larger-rise' ? 'change after dinner was higher, not lower,' : 'was lower',
     );
     expect(text.headline).toContain('measured from before eating');
+    expect(Object.values(text).join(' ')).not.toMatch(/\bended\b/);
   });
 
   it('keeps to the measured direction when only a worthwhile drop is ruled out', () => {
     const text = read(-25, -30, 9);
     expect(text.reason).toBe('no-worthwhile-drop');
-    expect(text.headline).toMatch(/^Not supported: your glucose ended \d mg\/dL higher/);
+    expect(text.headline).toMatch(
+      /^Not supported: your glucose change after dinner was \d mg\/dL higher/,
+    );
     expect(Object.values(text).slice(1).join(' ')).not.toMatch(/\brose|\brise/);
+  });
+
+  // Six pairs, 200 to 160 on walk days and 120 to 100 on usual days. The change
+  // is 20 lower, and glucose finishes 60 higher: "ended lower" is false.
+  it('speaks of the change, not of where glucose finished', () => {
+    const [walk, usual] = [160 - 200, 100 - 120];
+    const days: DayResult[] = buildSchedule(5, 6, '2026-03-01').map((d) => ({
+      ...d,
+      adherence: 'FOLLOWED',
+      status: 'usable',
+      changeMgdl: d.arm === 'HABIT' ? walk : usual,
+    }));
+    const plan = {
+      blocks: 6,
+      requiredBlocks: requiredBlocks(6),
+      alpha: ALPHA,
+      worthwhileDifferenceMgdl: WORTHWHILE_DIFFERENCE_MGDL,
+    };
+    const analysis = analyzeExperiment(days, plan, { endedEarly: false });
+    const text = describeResult(
+      HABITS['walk-after-dinner'],
+      analysis,
+      days,
+      WORTHWHILE_DIFFERENCE_MGDL,
+      'MGDL',
+    );
+    expect(text.headline).toBe(
+      'Supported: your glucose change after dinner was lower on walk days, measured from before eating.',
+    );
+    expect(text.estimate).toBe('20 mg/dL lower');
+    expect(Object.values(text).join(' ')).not.toMatch(/\bended\b|glucose (was|is) lower/);
+  });
+
+  // A tiny difference can still be consistent enough to pass the test.
+  it.each([-0.2, 0.2])('gives no direction to a difference that rounds to zero (%d)', (shift) => {
+    const days: DayResult[] = buildSchedule(5, 8, '2026-03-01').map((d) => ({
+      ...d,
+      adherence: 'FOLLOWED',
+      status: 'usable',
+      changeMgdl: d.arm === 'HABIT' ? 30 + shift : 30,
+    }));
+    const plan = {
+      blocks: 8,
+      requiredBlocks: requiredBlocks(8),
+      alpha: ALPHA,
+      worthwhileDifferenceMgdl: WORTHWHILE_DIFFERENCE_MGDL,
+    };
+    const analysis = analyzeExperiment(days, plan, { endedEarly: false });
+    expect(analysis.reason).toBe(shift < 0 ? 'smaller-rise' : 'larger-rise');
+    for (const unit of ['MGDL', 'MMOLL'] as const) {
+      const text = describeResult(HABITS['walk-after-dinner'], analysis, days, 18, unit);
+      expect(text.headline).toContain('about the same');
+      expect(text.estimate).toBe('Almost none');
+      expect(text.range).toBe('almost no difference either way');
+      expect(Object.values(text).join(' ')).not.toMatch(
+        /\b(less|more|lower|higher|other way)\b(?! than)/,
+      );
+    }
   });
 
   it('still says "rose" when it rose on both kinds of day', () => {

@@ -11,7 +11,7 @@
  * Pure: it runs in the browser for one experiment, and at build time for the
  * tally over many.
  */
-import { mulberry32 } from '@/lib/analytics/ml/cluster';
+import { mulberry32 } from '@/lib/domain/random';
 import type { GlucosePoint, MealPoint } from '@/lib/analytics/types';
 import { zonedDateToUtc } from '@/lib/domain/time';
 import {
@@ -47,6 +47,19 @@ export const DEMO_OPENING = {
   blocks: 8,
   run: 1,
 } as const satisfies { effect: DemoEffect; blocks: DemoBlocks; run: number };
+/** `/demo?walk=modest` opens the scene on that effect. */
+export const DEMO_EFFECT_PARAM = 'walk';
+export const DEMO_EFFECT_NAMES: Record<DemoEffect, string> = {
+  0: 'none',
+  18: 'modest',
+  36: 'strong',
+};
+
+/** The effect an address asks for; anything unknown gets the usual opening. */
+export function demoEffectFrom(name: string | null): DemoEffect {
+  return DEMO_EFFECTS.find((effect) => DEMO_EFFECT_NAMES[effect] === name) ?? DEMO_OPENING.effect;
+}
+
 /** Repeats behind the tally. "Run it again" steps through the same ones. */
 export const DEMO_REPEATS = 200;
 
