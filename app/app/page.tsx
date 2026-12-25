@@ -1,4 +1,4 @@
-import { cache, Suspense } from 'react';
+import { cache, Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireOnboardedUser, type CurrentUser } from '@/lib/auth/current-user';
@@ -88,7 +88,15 @@ export default async function HomePage() {
   const { locale, timezone } = profile;
 
   if (!(await hasAnyRecords(user.id))) {
-    return <FirstRun name={profile.displayName} />;
+    // An experiment can be planned before anything is logged, and its first
+    // instruction is worth most then.
+    return (
+      <FirstRun name={profile.displayName}>
+        <Suspense fallback={null}>
+          <ExperimentSection user={user} />
+        </Suspense>
+      </FirstRun>
+    );
   }
 
   // One window for every analytics section, so they all hit the same cached
@@ -510,7 +518,7 @@ function SectionSkeleton({ chart = false }: { chart?: boolean }) {
 }
 
 /** Shown when the account has no records at all. Teaches the next step. */
-function FirstRun({ name }: { name: string | null }) {
+function FirstRun({ name, children }: { name: string | null; children: ReactNode }) {
   return (
     <div className="space-y-6">
       <header className="border-b border-line pb-5">
@@ -518,10 +526,12 @@ function FirstRun({ name }: { name: string | null }) {
           {name ? `Welcome, ${name}` : 'Welcome to DiaLog'}
         </h1>
         <p className="dl-measure mt-2 text-ink-muted">
-          There is nothing here yet, which is expected. Pick whichever of these is easiest for you
-          right now. You can always do the others later.
+          You have not logged anything yet, which is expected. Pick whichever of these is easiest
+          for you right now. You can always do the others later.
         </p>
       </header>
+
+      {children}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>

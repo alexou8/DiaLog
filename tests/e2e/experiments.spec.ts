@@ -11,7 +11,8 @@ import { PrismaClient } from '@prisma/client';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { findUnsafeLanguage } from '@/lib/ai/guardrails';
-import { dayKeyInZone, daysAgo, zonedDateToUtc } from '@/lib/domain/time';
+import { dayKeyInZone, zonedDateToUtc } from '@/lib/domain/time';
+import { addDays, daySettledAt } from '@/lib/experiments/design';
 import { createExperiment } from '@/lib/services/experiment-service';
 import { APP_URL } from './ports';
 import { provisionSecurityAccount } from './setup/security-accounts';
@@ -36,16 +37,20 @@ async function account(label: string) {
   return { userId: user.id, statePath };
 }
 
-/** Fix a plan `ago` days ago and log dinners so walk days rise by 20 and usual days by 60. */
+/**
+ * Fix a plan at noon `ago` calendar days ago and log dinners so walk days rise
+ * by 20 and usual days by 60. Local dates, not `ago` times 24 hours: around
+ * midnight and on the days the clocks change those are different days.
+ */
 async function startedDaysAgo(userId: string, ago: number, blocks: 6 | 8) {
+  const today = dayKeyInZone(new Date(), TIMEZONE);
   const created = await createExperiment(
     userId,
     { habitId: 'walk-after-dinner', blocks, timezone: TIMEZONE },
-    daysAgo(ago),
+    zonedDateToUtc(`${addDays(today, -ago)}T12:00:00`, TIMEZONE),
     SEED,
   );
   if (!created.ok) throw new Error('An experiment is already running.');
-  const today = dayKeyInZone(new Date(), TIMEZONE);
   const days = await prisma.experimentDay.findMany({
     where: { experimentId: created.id, dayKey: { lt: today } },
     orderBy: { dayKey: 'asc' },
@@ -78,7 +83,9 @@ async function startedDaysAgo(userId: string, ago: number, blocks: 6 | 8) {
       })),
     });
   }
-  return created.id;
+  // Until three hours after midnight, yesterday is still being measured.
+  const settled = days.filter((day) => daySettledAt(day.dayKey, TIMEZONE) <= new Date());
+  return { id: created.id, settled: settled.length };
 }
 
 /** No serious axe finding, one h1, no sideways scroll, and wording the safety filter accepts. */
@@ -142,6 +149,11 @@ test('plan an experiment, end it early, and delete it', async ({ browser }) => {
   await expect(page.getByText('Shown that morning')).toHaveCount(12);
   await checkPage(page, 'before the first day');
 
+  // On the home page too, though this account has no records yet.
+  await page.goto('/app');
+  await expect(page.getByRole('heading', { name: 'Add one reading' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your running experiment' })).toBeVisible();
+
   // Only one at a time.
   await page.goto('/app/experiments/new');
   await expect(page.getByText('You already have an experiment running')).toBeVisible();
@@ -174,7 +186,7 @@ test('a running day shows its assignment, records the answer, and gives nothing 
 }) => {
   const { userId, statePath } = await account('today');
   const other = await account('other');
-  const id = await startedDaysAgo(userId, 5, 8);
+  const { id, settled } = await startedDaysAgo(userId, 5, 8);
   const context = await browser.newContext({ storageState: statePath });
   const page = await context.newPage();
 
@@ -183,9 +195,9 @@ test('a running day shows its assignment, records the answer, and gives nothing 
   await expect(page).toHaveURL(new RegExp(`/app/experiments/${id}$`));
   await expect(page.getByRole('heading', { name: /^Today is a (walk|usual) day$/ })).toBeVisible();
 
-  // Four days measured, eleven still sealed, and no glucose value anywhere.
+  // Four days behind it, eleven still sealed, and no glucose value anywhere.
   const days = page.getByRole('region', { name: 'Your days' });
-  await expect(days.getByText(/^Measured/)).toHaveCount(4);
+  await expect(days.getByText(/^Measured/)).toHaveCount(settled);
   await expect(days.getByText('Shown that morning')).toHaveCount(11);
   const main = page.locator('main');
   for (const peek of [/\d\s*mg\/dL (smaller|larger)/, /p = 0/, /95% interval/, /^Supported/m]) {
@@ -224,7 +236,7 @@ test('a finished experiment opens once, with a chart, a table and every day acco
   browser,
 }) => {
   const { userId, statePath } = await account('result');
-  const id = await startedDaysAgo(userId, 14, 6);
+  const { id } = await startedDaysAgo(userId, 14, 6);
   // Reduced motion, so the contrast check after the theme change below does not
   // measure a colour half way through its transition.
   const context = await browser.newContext({ storageState: statePath, reducedMotion: 'reduce' });
