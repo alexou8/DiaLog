@@ -107,7 +107,7 @@ export function nothingToAdd({
         `${stored} already in DiaLog.`,
         ...(rowsWithUnstoredDetails > 0
           ? [
-              `${rowsWithUnstoredDetails} of them ${rowsWithUnstoredDetails === 1 ? 'has a detail' : 'have details'} in this file that the stored record does not, and that is not saved.`,
+              `${rowsWithUnstoredDetails} of them ${rowsWithUnstoredDetails === 1 ? 'has a detail' : 'have details'} in this file that the stored record lacks or has differently, and that is not saved.`,
             ]
           : []),
         ...(rowsRejected > 0 ? [`${rejected} could not be read and will not be saved.`] : []),
@@ -184,9 +184,9 @@ function inFileOverlapNote(count: number): string {
 function unstoredDetailsNote(count: number): string {
   const what =
     count === 1
-      ? '1 record in this file matches one that is already in DiaLog or earlier in the file, but has details that one does not'
-      : `${count} records in this file match ones that are already in DiaLog or earlier in the file, but have details those do not`;
-  return `${what}, such as a pulse or an amount of carbs. DiaLog never changes a stored record, so ${count === 1 ? 'it was' : 'they were'} left out. To use this file's version instead, delete the stored entry, then import this file again.`;
+      ? '1 record in this file matches one that is already in DiaLog or earlier in the file, but has details that differ or that it lacks'
+      : `${count} records in this file match ones that are already in DiaLog or earlier in the file, but have details that differ or that those lack`;
+  return `${what}, such as a pulse, an amount of carbs or a wake time. DiaLog never changes a stored record, so ${count === 1 ? 'it was' : 'they were'} left out. Replacing a stored entry means deleting it and importing this file again, which also loses anything only that entry has, such as a note you wrote.`;
 }
 
 /**

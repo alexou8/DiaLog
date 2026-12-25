@@ -37,7 +37,9 @@ export const DETAIL_FIELDS = {
   meal: ['mealType', 'carbsG', 'proteinG', 'fatG', 'fiberG', 'calories'],
   medication: ['dose'],
   exercise: ['intensity', 'distanceKm', 'steps'],
-  sleep: ['quality'],
+  // The key holds how long was slept, not when it ended: a night with an hour
+  // awake in the middle ends later than its duration says.
+  sleep: ['quality', 'endedAt'],
   weight: [],
   bloodPressure: ['pulse'],
   note: [],
@@ -58,8 +60,13 @@ export function detailsOf(record: NormalizedRecord): RecordDetails {
   );
 }
 
+/** Dates are compared by the moment they stand for, not as objects. */
+const comparable = (value: unknown): unknown => (value instanceof Date ? value.getTime() : value);
+
 function hasUnstoredDetails(record: NormalizedRecord, stored: RecordDetails): boolean {
-  return Object.entries(detailsOf(record)).some(([name, value]) => stored[name] !== value);
+  return Object.entries(detailsOf(record)).some(
+    ([name, value]) => comparable(stored[name]) !== comparable(value),
+  );
 }
 
 /**

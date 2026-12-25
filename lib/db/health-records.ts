@@ -311,6 +311,7 @@ export async function pageGlucose(params: {
 export async function deleteAllHealthData(userId: string) {
   const where = { userId };
   const [
+    ,
     glucose,
     meal,
     exercise,
@@ -328,6 +329,9 @@ export async function deleteAllHealthData(userId: string) {
     experiments,
     devices,
   ] = await prisma.$transaction([
+    // The lock imports take (lib/services/import-service.ts). An import that
+    // committed between two of these statements would leave its records behind.
+    prisma.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
     // The eleven record tables. FoodItem cascades from Meal.
     prisma.glucoseReading.deleteMany({ where }),
     prisma.meal.deleteMany({ where }),

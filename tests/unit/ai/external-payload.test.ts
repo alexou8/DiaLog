@@ -137,6 +137,20 @@ describe('numbers with fewer records than the finding they came with', () => {
     expect(reveals(await payloadFor(input), 211)).toBe(false);
   });
 
+  it('keeps back a morning average the app shows after only four nights', async () => {
+    const input = emptyInput();
+    for (let i = 0; i < 10; i++) {
+      const wake = START + (i + 1) * DAY + 7 * 60 * MIN;
+      sleep(input, wake - (i < 4 ? 5 : 8) * 60 * MIN, wake);
+      reading(input, wake + 30 * MIN, i < 4 ? 205 + 4 * i : 120);
+    }
+    // Averages 211 over four mornings: enough to show the person, not to send.
+    const result = runAnalytics(input);
+    const shown = result.findings.find((finding) => finding.kind === 'sleep-duration');
+    expect(shown?.statement).toContain('211');
+    expect(reveals(await payloadFor(input, result), 211)).toBe(false);
+  });
+
   it('keeps back the difference between two averages when it is one reading', async () => {
     // 25 fasting readings and one that is not: 26 x overall minus the fasting
     // ones is the last reading, so the averages cannot all be sent.

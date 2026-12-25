@@ -54,8 +54,8 @@ run in your browser over invented evenings.
 - **Finds patterns** across meals, activity and sleep, along with trends and
   unusual readings, and grades each one. These are observations, not proof.
 - **Answers questions** about those findings. This works with no API key.
-- **Exports** everything as JSON, or one record type at a time as CSV, and deletes
-  everything on request.
+- **Exports** your records and experiments as JSON, or one record type at a time as
+  CSV, and deletes them on request. Assistant chats are deleted too, but not exported.
 
 ### Personal experiments
 

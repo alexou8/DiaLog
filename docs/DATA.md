@@ -169,18 +169,19 @@ produce a `RowIssue`. Registration order in
 `lib/import/connectors/registry.ts` is the tie-break, so specific connectors
 must precede generic fallbacks.
 
-`commitImport` creates the `ImportBatch` as `PENDING`, writes every record type
-inside one `$transaction` (with `skipDuplicates` as a second line of defence
-behind the unique constraint), then marks the batch `COMPLETED`. That final
-status update is outside the transaction, so a crash in the gap leaves a batch
-stuck `PENDING` with its rows written — a status inconsistency, not data loss.
-`undoImport` verifies batch ownership first, then deletes the rows
-transactionally.
+`commitImport` does all its work in one `$transaction`. It locks the person's
+`User` row, compares the file with what is stored now, creates the
+`ImportBatch`, writes every record type (with `skipDuplicates` as a second line
+of defence behind the unique constraint) and marks the batch `COMPLETED`. A crash
+part-way leaves neither a batch nor rows. `undoImport` and `deleteAllHealthData`
+take the same lock, so neither can miss rows an import is about to commit.
+`undoImport` also checks that the batch belongs to the person.
 
 Before parsing, `prepareImport` derives every record's `dedupeKey` and asks the
 database only for those keys (`dedupeKey IN (...)` in chunks of 1,000, served by
-the `@@unique([userId, dedupeKey])` index) rather than loading every key the user
-has. Every connector's output also passes `enforceStorageConstraints`
+the `@@unique([userId, dedupeKey])` index) rather than loading every record the
+user has. It reads the matches' other details too, to say when the file knows
+something the stored record does not. Every connector's output also passes `enforceStorageConstraints`
 (`lib/import/normalize.ts`): a value that cannot be stored in an `Int` column
 (fractional, negative, or outside Postgres int4) becomes a `RowIssue` instead of
 failing the whole commit.

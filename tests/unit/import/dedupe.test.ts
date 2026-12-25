@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeRecords, keyRecord, setAsideOverlappingSleep } from '@/lib/import/dedupe';
+import {
+  countUnstoredDetails,
+  dedupeRecords,
+  keyRecord,
+  setAsideOverlappingSleep,
+} from '@/lib/import/dedupe';
 import type { GlucoseRecord, MealRecord, NormalizedRecord, SleepRecord } from '@/lib/import/types';
 
 function glucose(overrides: Partial<GlucoseRecord> = {}): GlucoseRecord {
@@ -135,6 +140,15 @@ describe('setAsideOverlappingSleep', () => {
   const span = (from: number, to: number) => ({ takenAt: at(from), endedAt: at(to) });
   const hoursKept = (result: ReturnType<typeof setAsideOverlappingSleep>) =>
     result.fresh.map(({ record }) => (record as SleepRecord).durationMin / 60);
+
+  it('notices a night that matches a stored one but ends at another time', () => {
+    const night = { ...sleep(22, 30), endedAt: at(31) };
+    const { dedupeKey } = keyRecord(night);
+    const matched = { fresh: [], duplicates: [{ record: night, dedupeKey }] };
+    const stored = (endedAt: Date) => new Map([[dedupeKey, { quality: null, endedAt }]]);
+    expect(countUnstoredDetails(matched, stored(at(30)))).toBe(1);
+    expect(countUnstoredDetails(matched, stored(at(31)))).toBe(0);
+  });
 
   it('keeps the longer of two records of one night in the same file', () => {
     const result = setAsideOverlappingSleep(

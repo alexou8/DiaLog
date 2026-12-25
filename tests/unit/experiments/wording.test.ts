@@ -131,7 +131,7 @@ describe('experiment wording', () => {
         "estimate": "27 mg/dL lower",
         "finding": "Across 8 pairs of days, the average change from before dinner was +13 mg/dL on walk days and +40 mg/dL on usual days: 27 mg/dL lower. The plausible range (95% interval) is between 23 and 31 mg/dL lower.",
         "headline": "Supported: your glucose rose less after dinner on walk days.",
-        "meaning": "If the habit made no difference, drawing the days in a random order would give a gap this large with probability 0.008. The plan set 0.05 as the line before the first day.",
+        "meaning": "If the habit made no difference, drawing the days in a random order would give a gap at least this large, in either direction, with probability 0.008. The plan set 0.05 as the line before the first day.",
         "range": "between 23 and 31 mg/dL lower",
       }
     `);
@@ -271,6 +271,26 @@ describe('glucose that fell after eating', () => {
     );
     expect(text.estimate).toBe('20 mg/dL lower');
     expect(Object.values(text).join(' ')).not.toMatch(/\bended\b|glucose (was|is) lower/);
+  });
+
+  it('says so in the headline when a supported difference is under the size worth having', () => {
+    const days: DayResult[] = buildSchedule(5, 8, '2026-03-01').map((d) => ({
+      ...d,
+      adherence: 'FOLLOWED',
+      status: 'usable',
+      changeMgdl: d.arm === 'HABIT' ? 35 : 40,
+    }));
+    const plan = {
+      blocks: 8,
+      requiredBlocks: requiredBlocks(8),
+      alpha: ALPHA,
+      worthwhileDifferenceMgdl: WORTHWHILE_DIFFERENCE_MGDL,
+    };
+    const analysis = analyzeExperiment(days, plan, { endedEarly: false });
+    const text = describeResult(HABITS['walk-after-dinner'], analysis, days, 18, 'MGDL');
+    expect(text.headline).toBe(
+      'Supported, but the difference is small: your glucose rose less after dinner on walk days.',
+    );
   });
 
   // A tiny difference can still be consistent enough to pass the test.

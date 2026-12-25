@@ -7,6 +7,7 @@ import {
   prepareImport,
   undoImport,
 } from '@/lib/services/import-service';
+import { deleteAllHealthData } from '@/lib/db/health-records';
 import { dedupeKey } from '@/lib/domain/dedupe';
 import {
   prisma,
@@ -531,6 +532,59 @@ describe('undoImport', () => {
     expect(removed.sort()).toEqual([0, 2]);
     expect(await prisma.glucoseReading.count({ where: { userId: user.id } })).toBe(0);
     expect(await prisma.sleepSession.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('leaves nothing behind when all records are deleted while an import is saving', async () => {
+    const { user } = await newUser('import-erase-race');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let written = () => {};
+    const isWritten = new Promise<void>((resolve) => (written = resolve));
+    // An import that has its lock and its rows, and has not committed yet.
+    const importing = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE`;
+      const batch = await tx.importBatch.create({
+        data: {
+          userId: user.id,
+          connectorId: 'generic-json',
+          connectorName: 'JSON',
+          filename: 'race.json',
+          mimeType: 'application/json',
+          byteSize: 1,
+        },
+      });
+      await tx.glucoseReading.create({
+        data: {
+          userId: user.id,
+          takenAt: new Date('2026-01-10T08:00:00Z'),
+          valueMgdl: 120,
+          source: 'IMPORT',
+          importBatchId: batch.id,
+          dedupeKey: 'erase-race',
+        },
+      });
+      written();
+      await held;
+    });
+    await Promise.race([isWritten, importing]);
+    let erased = false;
+    const erasing = deleteAllHealthData(user.id).then((removed) => {
+      erased = true;
+      return removed;
+    });
+    try {
+      await vi.waitFor(async () => {
+        const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        expect(erased || Number(row!.waiting) > 0).toBe(true);
+      }, 5_000);
+    } finally {
+      release();
+    }
+    await importing;
+    expect(await erasing).toMatchObject({ glucose: 1, importBatches: 1 });
+    expect(await prisma.glucoseReading.count({ where: { userId: user.id } })).toBe(0);
   });
 
   it('chooses again within the file when another import has taken the longer night', async () => {

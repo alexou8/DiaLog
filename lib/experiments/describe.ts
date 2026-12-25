@@ -159,7 +159,9 @@ export function describeResult(
   const headlines: Record<ExperimentAnalysis['reason'], string> = {
     'smaller-rise': same
       ? `Supported, but too small to show: ${aboutTheSame}.`
-      : `Supported: ${compared('less', 'lower')}.`,
+      : interval && interval.low > -worthwhileMgdl
+        ? `Supported, but the difference is small: ${compared('less', 'lower')}.`
+        : `Supported: ${compared('less', 'lower')}.`,
     'larger-rise': same
       ? `Not supported: ${aboutTheSame}.`
       : `Not supported: ${compared('more, not less,', 'higher, not lower,')}.`,
@@ -192,18 +194,18 @@ export function describeResult(
   const p = analysis.pValue === null ? '' : formatP(analysis.pValue);
   const meanings: Record<ExperimentAnalysis['reason'], string> = {
     'smaller-rise':
-      `If the habit made no difference, drawing the days in a random order would give a gap this large with probability ${p}. The plan set 0.05 as the line before the first day.` +
+      `If the habit made no difference, drawing the days in a random order would give a gap at least this large, in either direction, with probability ${p}. The plan set 0.05 as the line before the first day.` +
       (interval && interval.low > -worthwhileMgdl
-        ? ` The difference is real by that rule but small: under ${worthwhile}, the size this plan set out to find.`
+        ? ` The difference passes that line but is small: under ${worthwhile}, the size this plan set out to find.`
         : ''),
-    'larger-rise': `${same ? 'The difference is too small to show here' : 'The difference went the other way from the question'}, and a random order of days would give a gap this large with probability ${p}.`,
+    'larger-rise': `${same ? 'The difference is too small to show here' : 'The difference went the other way from the question'}, and a random order of days would give a gap at least this large, in either direction, with probability ${p}.`,
     'no-worthwhile-drop':
       `The range leaves out ${worthwhileDrop}, the size this plan set out to find.` +
       (interval && interval.low < 0 && Number.parseFloat(formatDelta(interval.low, unit)) > 0
         ? ` The change on ${habit.habitDays} may still be a little lower.`
         : '') +
       (higherBy && interval
-        ? ` The change may be higher still: the range reaches ${formatDelta(interval.high, unit)} higher, and chance alone could give a gap this large with probability ${p}.`
+        ? ` The change may be higher still: the range reaches ${formatDelta(interval.high, unit)} higher, and chance alone could give a gap at least this large, in either direction, with probability ${p}.`
         : ''),
     'interval-too-wide': `The range still includes both no difference and ${worthwhileDrop}, so these days fit either answer (p = ${p}). That is not the same as showing the habit does nothing.`,
     'too-few-blocks': `The plan needed ${needed} complete pairs out of ${plannedBlocks} before it would answer, and ${completeBlocks} had a usable reading on both days. That minimum was fixed before the first day.`,
