@@ -170,7 +170,8 @@ provider. Besides refusing the grant, `lib/actions/assistant.ts` treats the
 demo as never consenting, even if its row carries a consent timestamp from
 before the lock. Withdrawing consent stays possible.
 
-Deliberately still allowed: deleting single records and undoing an import.
+Deliberately still allowed: deleting single records, undoing an import, and
+starting, ending or deleting a personal experiment.
 They are part of trying the app, and the scheduled re-seed restores the data.
 
 Not covered here (other workstreams): the demo can still run imports and AI
@@ -232,7 +233,9 @@ over: the eleven record tables (FoodItem cascades from Meal), `AIConversation`
 (→ `AIMessage`), `ImportBatch` (→ `ImportIssue.rawRow`), **`Insight`** (its
 summary, detail and evidence are statements about the user's readings; nothing
 writes it today, which is exactly when such a gap is missed) and **`Device`**
-(label, vendor and model say which meter or CGM the person uses). The function
+(label, vendor and model say which meter or CGM the person uses) and
+**`Experiment`** (→ `ExperimentDay`: the plan, the schedule and the stored
+result). The function
 lives outside the `'use server'` file deliberately: every exported async
 function of such a module is a client-callable endpoint, and a `(userId) => …`
 export there would let any client erase any account.
@@ -322,7 +325,7 @@ Additionally, every route under `/app/*` gets `X-Robots-Tag: noindex, nofollow, 
 
 `app/api/export/route.ts` and `lib/services/export-service.ts`:
 
-- **Complete, never silently truncated.** Exports used to stop at 20,000 rows per record type — about ten weeks of CGM readings at one per five minutes — so "download all my data" returned a fraction of a long history. Records are now read in keyset pages of `EXPORT_PAGE_SIZE` (2,000) ordered by `(takenAt, id)` and streamed to the client as they arrive, so memory stays at one page and there is no ceiling. If a page fails mid-way the response stream is errored and the download fails visibly, rather than ending early with a valid-looking file; only a fixed line is logged, never the error (which could carry query arguments). The export is not a point-in-time snapshot: a record written during an export may or may not be included. JSON `schemaVersion` is now 2 (`rowLimit: null`; `meta.*.truncated` always `false`). The old `EXPORT_ROW_LIMIT` constant has been removed and the Settings copy no longer mentions a cap.
+- **Complete, never silently truncated.** Exports used to stop at 20,000 rows per record type — about ten weeks of CGM readings at one per five minutes — so "download all my data" returned a fraction of a long history. Records are now read in keyset pages of `EXPORT_PAGE_SIZE` (2,000) ordered by `(takenAt, id)` and streamed to the client as they arrive, so memory stays at one page and there is no ceiling. If a page fails mid-way the response stream is errored and the download fails visibly, rather than ending early with a valid-looking file; only a fixed line is logged, never the error (which could carry query arguments). The export is not a point-in-time snapshot: a record written during an export may or may not be included. JSON `schemaVersion` is now 3: version 2 removed the limit (`rowLimit: null`; `meta.*.truncated` always `false`), and version 3 added personal experiments. The old `EXPORT_ROW_LIMIT` constant has been removed and the Settings copy no longer mentions a cap.
 - **CSV formula injection is neutralised.** A text cell starting with `=`, `+`, `-`, `@`, tab or CR — a note or meal description, often carried in from a third-party import — runs as a formula when the CSV is opened in Excel, Sheets or LibreOffice. Such cells are prefixed with `'`. Only text columns are treated; numeric columns are written as numbers, so a negative value is not turned into text. The JSON export is left byte-for-byte, since it is not a spreadsheet format.
 - Tests: `tests/integration/export-complete.test.ts` (many page boundaries with ties on `takenAt`, one real page boundary at the production page size, neutralisation per column), `tests/unit/domain/validation-export-csv.test.ts`.
 

@@ -21,7 +21,7 @@ try {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({
-        viewport: { width: 1000, height: 640 },
+        viewport: { width: 1000, height: 760 },
         reducedMotion: 'reduce',
         colorScheme: 'light',
       });
@@ -32,33 +32,34 @@ try {
       };
 
       await page.goto(`${base}/demo`, { waitUntil: 'networkidle' });
-      const slider = page.getByRole('slider', { name: 'Days of history' });
-      await page.getByRole('button', { name: '3 days', exact: true }).click();
-      // Settle the sticky control at the top with the first two questions below.
-      await page.evaluate(() => {
-        const top = document.querySelector('input[type=range]').parentElement;
-        window.scrollTo(0, top.getBoundingClientRect().top + window.scrollY);
-      });
-      await frame(2);
+      const section = page.getByRole('region', { name: /Run an experiment/ });
+      const headline = section.getByRole('status');
+      // The settings at the top of the frame, the verdict and charts below.
+      await section
+        .locator('fieldset')
+        .first()
+        .evaluate((fieldset) => {
+          const top = fieldset.parentElement.getBoundingClientRect().top;
+          window.scrollTo(0, top + window.scrollY - 16);
+        });
+      await frame(3.2);
 
-      // Every step moves the real control, and so is a real run
-      // of the engine. The stops are read off the page, not written here.
-      const grades = () =>
-        page.locator('main li [data-slot=badge]').evaluateAll((all) =>
-          all
-            .slice(0, 2)
-            .map((badge) => badge.textContent)
-            .join('|'),
-        );
-      let before = await grades();
-      for (let day = 4; day <= 60; day++) {
-        await slider.fill(String(day));
-        const now = await grades();
-        if (now !== before) await frame(1.9);
-        else if (day % 2 === 0) await frame(0.07);
-        before = now;
+      // Each step clicks the real control, and so is a real run of the draw and
+      // the analysis. Verdicts are printed so a change in the story is noticed.
+      const steps = [
+        ['What the walk really does', '1.0 mmol/L smaller rise', 3.6],
+        ['Pairs of days', '12', 3.2],
+        ['What the walk really does', 'Nothing at all', 3.6],
+      ];
+      console.log(await headline.textContent());
+      for (const [legend, option, seconds] of steps) {
+        await section
+          .getByRole('group', { name: legend })
+          .getByRole('radio', { name: option, exact: true })
+          .check();
+        console.log(`${option}: ${await headline.textContent()}`);
+        await frame(seconds);
       }
-      await frame(2.6);
     } finally {
       await browser.close();
     }

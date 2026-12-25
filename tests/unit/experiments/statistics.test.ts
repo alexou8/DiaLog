@@ -3,6 +3,8 @@
  * every order a design could draw, and by simulation with fixed seeds through
  * the same functions the app calls (draw the order, analyse, judge).
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   analyzeExperiment,
@@ -187,6 +189,22 @@ describe('simulated experiments', () => {
       return low <= -25 && -25 <= high;
     });
     expect(coverage).toBeGreaterThanOrEqual(1 - ALPHA - MONTE_CARLO);
+  }, 60_000);
+
+  it('docs/EXPERIMENTS.md quotes the rates this simulation gives', () => {
+    const doc = readFileSync(join(process.cwd(), 'docs', 'EXPERIMENTS.md'), 'utf8');
+    const rows = [...doc.matchAll(/^\| (6|8|10|12) +((?:\| \d+% +){5})\|\r?$/gm)];
+    expect(rows).toHaveLength(4);
+    for (const [, blocks, cells] of rows) {
+      const quoted = [...cells!.matchAll(/(\d+)%/g)].map((m) => Number(m[1]) / 100);
+      [0, -10, -18, -30, -40].forEach((effect, i) => {
+        const actual = rate(800, (s) => analyse(s, Number(blocks), effect).verdict === 'supported');
+        expect(
+          Math.abs(actual - quoted[i]!),
+          `${blocks} pairs, ${effect} mg/dL: simulated ${actual}, documented ${quoted[i]}`,
+        ).toBeLessThan(0.05);
+      });
+    }
   }, 60_000);
 
   it('stays valid when days go missing for reasons unrelated to the assignment', () => {

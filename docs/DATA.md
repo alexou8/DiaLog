@@ -38,31 +38,33 @@ the file it came from, and a whole import can be undone.
 Ownership column: how a row is tied to the account that owns it. Sensitivity:
 `Health` means it is personal health information.
 
-| Model                      | PK          | Owner path                        | Key constraints / indexes                                                 | Sensitivity                                         |
-| -------------------------- | ----------- | --------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------- |
-| `User`                     | `id` (cuid) | itself                            | `@@unique(email)`                                                         | PII (email, `passwordHash`)                         |
-| `AuthIdentity`             | `id`        | `userId`                          | `@@unique([provider, providerAccountId])`, `@@unique([userId, provider])` | PII                                                 |
-| `PasswordResetToken`       | `id`        | `userId`                          | `@@unique(tokenHash)`                                                     | Auth secret (hashed)                                |
-| `Profile`                  | `id`        | `userId` (1:1)                    | `@@unique(userId)`                                                        | Health (condition, targets)                         |
-| `Device`                   | `id`        | `userId`                          | `@@index(userId)`                                                         | Low (device metadata)                               |
-| `ImportBatch`              | `id`        | `userId`                          | `@@index([userId, createdAt])`                                            | Metadata                                            |
-| `ImportIssue`              | `id`        | via `batchId`                     | `@@index(batchId)`                                                        | Health — `rawRow` holds a rejected raw row          |
-| `GlucoseReading`           | `id`        | `userId`                          | `@@unique([userId, dedupeKey])`, `@@index([userId, takenAt])`             | Health (core)                                       |
-| `Meal`                     | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `FoodItem`                 | `id`        | via `mealId`                      | `@@index(mealId)`                                                         | Health                                              |
-| `ExerciseSession`          | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `SleepSession`             | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `MedicationEvent`          | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `WeightMeasurement`        | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `BloodPressureMeasurement` | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `HydrationEvent`           | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `SymptomEntry`             | `id`        | `userId`                          | same shape                                                                | Health                                              |
-| `MoodEntry`                | `id`        | `userId`                          | same shape                                                                | Health (mental health)                              |
-| `NoteEntry`                | `id`        | `userId`                          | same shape                                                                | Health (free text)                                  |
-| `Insight`                  | `id`        | `userId`                          | `@@index([userId, generatedAt])`                                          | Health-derived — **currently unwritten, see below** |
-| `AIConversation`           | `id`        | `userId`                          | `@@index([userId, updatedAt])`                                            | Health (discussion about the user's data)           |
-| `AIMessage`                | `id`        | via `conversationId`              | `@@index([conversationId, createdAt])`                                    | Health (`content`, `evidence`)                      |
-| `AuditEvent`               | `id`        | `userId` (**nullable by design**) | `@@index([userId, createdAt])`                                            | Security metadata only — never health values        |
+| Model                      | PK          | Owner path                        | Key constraints / indexes                                                            | Sensitivity                                         |
+| -------------------------- | ----------- | --------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| `User`                     | `id` (cuid) | itself                            | `@@unique(email)`                                                                    | PII (email, `passwordHash`)                         |
+| `AuthIdentity`             | `id`        | `userId`                          | `@@unique([provider, providerAccountId])`, `@@unique([userId, provider])`            | PII                                                 |
+| `PasswordResetToken`       | `id`        | `userId`                          | `@@unique(tokenHash)`                                                                | Auth secret (hashed)                                |
+| `Profile`                  | `id`        | `userId` (1:1)                    | `@@unique(userId)`                                                                   | Health (condition, targets)                         |
+| `Device`                   | `id`        | `userId`                          | `@@index(userId)`                                                                    | Low (device metadata)                               |
+| `ImportBatch`              | `id`        | `userId`                          | `@@index([userId, createdAt])`                                                       | Metadata                                            |
+| `ImportIssue`              | `id`        | via `batchId`                     | `@@index(batchId)`                                                                   | Health — `rawRow` holds a rejected raw row          |
+| `GlucoseReading`           | `id`        | `userId`                          | `@@unique([userId, dedupeKey])`, `@@index([userId, takenAt])`                        | Health (core)                                       |
+| `Meal`                     | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `FoodItem`                 | `id`        | via `mealId`                      | `@@index(mealId)`                                                                    | Health                                              |
+| `ExerciseSession`          | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `SleepSession`             | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `MedicationEvent`          | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `WeightMeasurement`        | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `BloodPressureMeasurement` | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `HydrationEvent`           | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `SymptomEntry`             | `id`        | `userId`                          | same shape                                                                           | Health                                              |
+| `MoodEntry`                | `id`        | `userId`                          | same shape                                                                           | Health (mental health)                              |
+| `NoteEntry`                | `id`        | `userId`                          | same shape                                                                           | Health (free text)                                  |
+| `Experiment`               | `id`        | `userId`                          | `@@unique(activeKey)` (one running per person), `@@index([userId, createdAt])`       | Health (`plan`, `result`)                           |
+| `ExperimentDay`            | `id`        | via `experimentId`                | `@@unique([experimentId, dayKey])`, `@@unique([experimentId, blockIndex, position])` | Health                                              |
+| `Insight`                  | `id`        | `userId`                          | `@@index([userId, generatedAt])`                                                     | Health-derived — **currently unwritten, see below** |
+| `AIConversation`           | `id`        | `userId`                          | `@@index([userId, updatedAt])`                                                       | Health (discussion about the user's data)           |
+| `AIMessage`                | `id`        | via `conversationId`              | `@@index([conversationId, createdAt])`                                               | Health (`content`, `evidence`)                      |
+| `AuditEvent`               | `id`        | `userId` (**nullable by design**) | `@@index([userId, createdAt])`                                                       | Security metadata only — never health values        |
 
 ### Timestamp conventions
 
@@ -103,18 +105,18 @@ than defects in the current user-facing paths, which all go through Zod.
 Two distinct destructive operations, with deliberately different scopes.
 
 **Delete all records** (`deleteAllRecordsAction`) clears the eleven health
-tables plus `AIConversation` and `ImportBatch`, in one transaction. The last
-two matter: an AI conversation stores the question, the answer and the evidence
+tables plus `AIConversation`, `ImportBatch`, `Insight`, `Device` and
+`Experiment`, in one transaction. The first two of those matter: an AI conversation stores the question, the answer and the evidence
 behind it, and an import batch's `ImportIssue.rawRow` holds raw rejected health
 rows. Before the September 2026 audit both were left behind, so a user who had
 asked the app to delete everything still had free-text health discussion and
-raw imported rows in the database. `AIMessage` and `ImportIssue` cascade from
-those parents. The account itself, its profile and its preferences survive.
+raw imported rows in the database. `AIMessage`, `ImportIssue` and
+`ExperimentDay` cascade from their parents. The account itself, its profile and its preferences survive.
 
 **Delete account** (`prisma.user.delete`) relies on database cascades. Every
 model owned by a user cascades from `User`, directly or transitively
 (`FoodItem` via `Meal`, `AIMessage` via `AIConversation`, `ImportIssue` via
-`ImportBatch`), so one delete removes everything with no orphans — verified by
+`ImportBatch`, `ExperimentDay` via `Experiment`), so one delete removes everything with no orphans — verified by
 an integration test.
 
 `AuditEvent` is the single deliberate exception. Its `userId` is nullable

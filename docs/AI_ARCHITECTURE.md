@@ -169,7 +169,7 @@ Every function here is pure — no I/O, no provider calls — so it is fully uni
 
 - Numbers in model prose are not checked against the bundle, so an invented "your average is 182" in `detail` is not caught (only confidence is capped).
 - Output in a language other than English, French or (partly) Spanish is not reliably filtered.
-- The trend label for a significantly falling mean is still `improving` in `lib/analytics/ml/trend.ts`, because renaming it needs coordinated changes in `lib/analytics/insights.ts` and `app/app/reports/page.tsx`. Until then, `lib/ai/prompts.ts` rewrites it to `falling` before the bundle reaches a model, and the system prompt forbids "improving"/"worsening".
+- The trend label is direction only (`rising`, `falling`, `stable`, `more-variable`), because a falling average is not an improvement for someone with frequent lows. `lib/ai/prompts.ts` still maps the old `improving` label to `falling` before a bundle reaches a model, and the system prompt forbids "improving"/"worsening".
 
 ## Evidence-grading thresholds (`lib/domain/evidence.ts`)
 
@@ -192,6 +192,8 @@ Every analytical statement is graded by how many observations support it, using 
 This is a first-class outcome, not an error path:
 
 - `lib/analytics/engine.ts`'s `runAnalytics()` explicitly records `skippedAnalyses` with a human-readable reason whenever trend detection, day-pattern clustering, feature importance, or any of the five association kinds (`post-meal-carb-bucket`, `post-dinner-activity`, `sleep-duration`, `fasting-weekday-weekend`, `stress`) don't have enough paired data — e.g. _"Fewer than 10 days with a glucose reading (have 4)."_
+- Factor rankings (`lib/analytics/ml/importance.ts`) are shown only after 30 usable meals on at least 10 separate days, only if the model predicts later days better than the person's own running average, and only for factors whose direction survives resampling whole days. Otherwise the reason goes into `skippedAnalyses`.
+- While a personal experiment runs, the analyses that would reveal its result early are withheld and listed in `skippedAnalyses` with that reason, so the assistant cannot give the answer away either. See [EXPERIMENTS.md](EXPERIMENTS.md).
 - The local provider's `buildNotEnoughDataAnswer()` turns those skip reasons directly into actionable suggestions ("Log more meal records — you currently have 3 for this period").
 - `enforceClaimConsistency()` guarantees that even a live LLM cannot override this: if every finding is `INSUFFICIENT`, the final answer is forced to `notEnoughData: true` regardless of what the model produced.
 - The weekly narrative and meal/note parsers each have their own explicit "not enough data yet" / "everything unparsed" shape rather than a generic error, so the UI always has something honest to render.

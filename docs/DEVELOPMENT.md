@@ -77,6 +77,9 @@ URL="postgresql://postgres:dialog@127.0.0.1:5432/dialog_e2e?schema=public"
 DATABASE_URL="$URL" DIRECT_DATABASE_URL="$URL" npm run db:deploy
 ```
 
+The run uses ports 3100 (app), 3210 and 3211 (fake Google and mail servers). Set
+`E2E_PORT`, `FAKE_GOOGLE_PORT` and `E2E_MAIL_PORT` if any of them is taken.
+
 E2E data is generated from a seed printed at the start of the run; set `PW_SEED`
 to that value to reproduce it.
 
@@ -85,7 +88,7 @@ to that value to reproduce it.
 ```
 app/            Routes: (marketing) public, (auth) sign-in/up, app/ authenticated, api/ handlers
 components/     ui/ design-system primitives, charts/ accessible SVG charts, auth/
-lib/            actions/ (Server Actions) · services/ · domain/ · analytics/ · ai/ · import/ · demo/ · auth/ · db/
+lib/            actions/ (Server Actions) · services/ · domain/ · analytics/ · experiments/ · ai/ · import/ · demo/ · auth/ · db/
 prisma/         schema.prisma, migrations, seed
 scripts/        Screenshot and GIF capture
 tests/          unit/ · integration/ · e2e/ · fixtures/
@@ -99,11 +102,12 @@ middleware.ts   Edge session fast-reject for /app
 Taken by `npm run screenshots` from the seeded demo account. All data shown is
 synthetic.
 
-|                                                          |                                                           |
-| -------------------------------------------------------- | --------------------------------------------------------- |
-| ![Landing page](screenshots/landing.png)                 | ![Public demo](screenshots/demo.png)                      |
-| ![Dashboard](screenshots/dashboard.png)                  | ![Glucose log](screenshots/glucose.png)                   |
-| ![Add a reading](screenshots/add-reading.png)            | ![Insights](screenshots/insights.png)                     |
-| ![Reports](screenshots/reports.png)                      | ![Data import](screenshots/import.png)                    |
-| ![Settings](screenshots/settings.png)                    | ![Assistant](screenshots/assistant.png)                   |
-| ![Dashboard, dark theme](screenshots/dashboard-dark.png) | ![Dashboard on a phone](screenshots/mobile-dashboard.png) |
+|                                                                  |                                                           |
+| ---------------------------------------------------------------- | --------------------------------------------------------- |
+| ![Landing page](screenshots/landing.png)                         | ![Public demo](screenshots/demo.png)                      |
+| ![Personal experiment result](screenshots/experiment-result.png) | ![Planning an experiment](screenshots/experiment-new.png) |
+| ![Dashboard](screenshots/dashboard.png)                          | ![Glucose log](screenshots/glucose.png)                   |
+| ![Add a reading](screenshots/add-reading.png)                    | ![Insights](screenshots/insights.png)                     |
+| ![Reports](screenshots/reports.png)                              | ![Data import](screenshots/import.png)                    |
+| ![Settings](screenshots/settings.png)                            | ![Assistant](screenshots/assistant.png)                   |
+| ![Dashboard, dark theme](screenshots/dashboard-dark.png)         | ![Dashboard on a phone](screenshots/mobile-dashboard.png) |

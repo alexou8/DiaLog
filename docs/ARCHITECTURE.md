@@ -115,6 +115,8 @@ All storage is UTC (every `DateTime` column). A user's `Profile.timezone` (IANA 
 | Dedupe key computation         | `lib/domain/dedupe.ts`                                                         |
 | Timezone math                  | `lib/domain/time.ts`                                                           |
 | Statistical analysis           | `lib/analytics/engine.ts`, `glucose.ts`, `associations.ts`, `stats.ts`, `ml/*` |
+| Personal experiments (method)  | `lib/experiments/*`, pure; see [EXPERIMENTS.md](EXPERIMENTS.md)                |
+| Personal experiments (storage) | `lib/services/experiment-service.ts`                                           |
 | Insight card assembly          | `lib/analytics/insights.ts`                                                    |
 | AI provider abstraction        | `lib/ai/provider.ts`, `lib/ai/providers/*`                                     |
 | AI orchestration               | `lib/ai/pipeline.ts`                                                           |

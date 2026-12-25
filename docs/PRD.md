@@ -124,6 +124,15 @@ renders `InsightCard`s (`lib/analytics/insights.ts`) gated by evidence grade.
 charts with accompanying `<table>` data alternatives
 (`components/charts/*`).
 
+### Running a personal experiment
+
+`app/app/experiments/` → `lib/actions/experiments.ts` →
+`lib/services/experiment-service.ts`. The person picks a habit from a closed list
+and a number of day pairs. The whole schedule is drawn at random and stored before
+the first day. Each day shows what to do and asks whether it was followed; no
+running result is computed. After the last day the result is calculated once and
+stored. The method and its limits are in [EXPERIMENTS.md](EXPERIMENTS.md).
+
 ### Asking the assistant
 
 `app/app/assistant/page.tsx` + `AssistantPanel.tsx` → `askAssistantAction`
@@ -168,6 +177,7 @@ logged to `AuditEvent` before the row that would identify the actor is gone.
 | Import undo                                                                                                  | Implemented                                                                                                                                                         | `lib/actions/import.ts:undoImportAction`                                                                                                                             |
 | Live device sync (Bluetooth / vendor OAuth)                                                                  | Not built                                                                                                                                                           | No connector performs network I/O; all take a parsed file (`lib/import/types.ts`)                                                                                    |
 | Evidence-graded analytics (stats, associations, anomalies, trend, clustering, feature importance)            | Implemented                                                                                                                                                         | `lib/analytics/engine.ts` orchestrating `glucose`, `associations`, `stats`, `ml/*`; grading in `lib/domain/evidence.ts`                                              |
+| Personal experiments: randomised pairs of days, exact test, supported / not supported / inconclusive         | Implemented                                                                                                                                                         | `lib/experiments/`, `lib/services/experiment-service.ts`, `app/app/experiments/`; method in `docs/EXPERIMENTS.md`                                                    |
 | Insights dashboard / reports with charts + table alternative                                                 | Implemented                                                                                                                                                         | `app/app/insights/page.tsx`, `app/app/reports/page.tsx`, `components/charts/*`                                                                                       |
 | `Insight` DB model (persisted insight rows)                                                                  | Not built                                                                                                                                                           | `Insight` model exists in `prisma/schema.prisma:539` with zero read/write call sites in `lib/`, `app/` — `InsightCard`s are computed per-request and never persisted |
 | AI assistant Q&A                                                                                             | Implemented                                                                                                                                                         | `lib/actions/assistant.ts:askAssistantAction`, local/Anthropic/OpenAI providers under `lib/ai/providers/`                                                            |

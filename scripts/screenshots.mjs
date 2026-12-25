@@ -44,7 +44,10 @@ await withApp(async (base) => {
 
     await shot(page, '/', 'landing');
     await page.goto(`${base}/demo`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: '60 days', exact: true }).click();
+    await page.evaluate(() => {
+      const top = document.getElementById('experiment').getBoundingClientRect().top;
+      window.scrollTo(0, top + window.scrollY - 24);
+    });
     await page.screenshot({ path: `${OUT}/demo.png` });
     console.log('captured demo');
 
@@ -62,6 +65,12 @@ await withApp(async (base) => {
       // The glucose log is every reading; one screen of it is enough.
       await shot(page, path, name, { full: path !== '/app/glucose' });
     }
+
+    // The demo account's finished experiment.
+    await page.goto(`${base}/app/experiments`, { waitUntil: 'networkidle' });
+    const result = await page.locator('main a[href$="/result"]').first().getAttribute('href');
+    await shot(page, result, 'experiment-result', { full: false });
+    await shot(page, '/app/experiments/new', 'experiment-new');
 
     // A real question, so the picture shows a real (local-engine) answer.
     await page.goto(`${base}/app/assistant`, { waitUntil: 'networkidle' });

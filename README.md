@@ -1,19 +1,27 @@
 # DiaLog
 
-**A glucose record that tells you what your own data actually supports, and says
-"not enough data yet" when it doesn't.**
+**Does this habit work for me, and how sure can I be?** DiaLog helps you answer
+that for your own blood glucose: it runs a small randomised experiment on your
+own days, and says "inconclusive" when the days don't settle it.
 
 ### [Try the live demo, no account needed →](https://dialogca.vercel.app/demo)
 
 [![CI](https://github.com/alexou8/DiaLog/actions/workflows/ci.yml/badge.svg)](https://github.com/alexou8/DiaLog/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-155E69)](LICENSE)
 
-[![The demo page: as the days-of-history slider moves from 3 to 60, two questions go from "Not enough data" to graded answers, each showing the count being graded against the thresholds of 8, 20 and 40](docs/demo.gif)](https://dialogca.vercel.app/demo)
+[![The demo page: the visitor sets what an after-dinner walk really does and how many pairs of days to run, and the verdict goes from supported, to inconclusive when the effect is halved, to supported again with more days, to not supported when the walk does nothing](docs/demo.gif)](https://dialogca.vercel.app/demo)
 
-The slider changes how much history the analytics engine is given. Every step is
-a real run of the same code the signed-in app uses, over a synthetic record.
+In the demo you decide what an after-dinner walk really does, and the analysis has
+to find out. It is the same assignment and analysis code the signed-in app uses,
+run in your browser over invented evenings.
 
-- **Every finding is graded by its sample size.** Thin data is reported as thin,
+- **An experiment, not a correlation.** A random draw decides which days are habit
+  days. The plan is fixed before the first day, no score is shown while it runs,
+  and the answer is supported, not supported or inconclusive.
+  [Method and limits](docs/EXPERIMENTS.md) ·
+  [`lib/experiments/`](lib/experiments) ·
+  [simulation tests](tests/unit/experiments/statistics.test.ts)
+- **Every pattern is graded by its sample size.** Thin data is reported as thin,
   and a grade says what is holding it back.
   [`lib/domain/evidence.ts`](lib/domain/evidence.ts) ·
   [tests](tests/unit/demo/evidence-demo.test.ts)
@@ -42,11 +50,21 @@ a real run of the same code the signed-in app uses, over a synthetic record.
 - **Imports** CSV, XLSX, JSON and XML exports from Abbott LibreView, Optium Neo,
   Nightscout, Apple Health and Omron, plus DiaLog's own.
 - **Finds patterns** across meals, activity and sleep, along with trends and
-  unusual readings, and grades each one.
+  unusual readings, and grades each one. These are observations, not proof.
 - **Answers questions** about those findings. This works with no API key.
-- **Exports** everything as JSON or CSV, and deletes everything on request.
+- **Exports** everything as JSON, or one record type at a time as CSV, and deletes
+  everything on request.
 
-<!-- Slot: "Personal experiments" goes here, once /app/experiments ships. -->
+### Personal experiments
+
+![The result of the demo account's experiment: inconclusive, with a chart of each pair of days and the range of plausible differences](docs/screenshots/experiment-result.png)
+
+Pick a habit from a short list (a walk after dinner, a walk after lunch, or
+vegetables first) and a number of day pairs. DiaLog draws the order, tells you
+each day which kind it is, and compares your glucose after that meal. At the end
+you get the difference, the range it could plausibly be, and every planned day
+accounted for, measured or not. Medicines, insulin and fasting are never offered.
+The picture is the synthetic demo account, whose result is inconclusive.
 
 There is no live device sync, no reminders, no care-team sharing, and no dose
 calculation of any kind. [docs/PRD.md](docs/PRD.md) lists every feature with its
@@ -128,6 +146,7 @@ only part of what matters for accessibility;
 | Document                                                         | What it covers                                             |
 | ---------------------------------------------------------------- | ---------------------------------------------------------- |
 | [docs/CASE_STUDY.md](docs/CASE_STUDY.md)                         | Why it is built this way: decisions, rejected alternatives |
+| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)                       | Personal experiments: method, assumptions, limits          |
 | [docs/PRD.md](docs/PRD.md)                                       | Workflows, feature set with status, limitations            |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)                     | Boundaries, layers, request lifecycle                      |
 | [docs/DATA.md](docs/DATA.md)                                     | Data model, ownership, lifecycle, deletion                 |
