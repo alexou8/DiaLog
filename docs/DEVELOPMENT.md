@@ -7,11 +7,11 @@ The rules for changing the code are in [AGENTS.md](../AGENTS.md).
 
 | Layer      | Choice                                                             |
 | ---------- | ------------------------------------------------------------------ |
-| Framework  | Next.js 15.5.27 (App Router), React 19.1.1, TypeScript 5.9.2       |
+| Framework  | Next.js 15.5.31 (App Router), React 19.1.1, TypeScript 5.9.2       |
 | Database   | PostgreSQL via Prisma 6.19.3                                       |
 | Auth       | Signed-cookie sessions (`jose`), bcrypt passwords, Google OAuth    |
 | UI         | Tailwind CSS 4.3.3, Radix primitives, hand-built inline SVG charts |
-| Validation | Zod 3.25.76                                                        |
+| Validation | Zod 4.6.7                                                          |
 | Import     | `exceljs`, `fast-xml-parser`                                       |
 | Testing    | Vitest 3.2.7, Playwright 1.64.0, `@axe-core/playwright`            |
 

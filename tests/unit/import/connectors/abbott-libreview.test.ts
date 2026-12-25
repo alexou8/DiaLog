@@ -57,4 +57,15 @@ describe('abbottLibreViewConnector', () => {
     const result = await abbottLibreViewConnector.parse(loadFixture(), { now: NOW });
     expect(result.issues.filter((i) => i.code === 'UNSUPPORTED_ROW')).toHaveLength(0);
   });
+
+  // An implausible value was reported as an issue and then, having produced no
+  // record, a second time as an unsupported row: "2 rejected" for one bad row.
+  it('reports an implausible glucose row once', async () => {
+    const file = loadFixture();
+    const bad = file.rows!.map((row) => row.map((cell) => (cell === '110' ? '9999' : cell)));
+    const result = await abbottLibreViewConnector.parse({ ...file, rows: bad }, { now: NOW });
+    expect(result.records.filter((r) => r.kind === 'glucose')).toHaveLength(1);
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]?.code).not.toBe('UNSUPPORTED_ROW');
+  });
 });

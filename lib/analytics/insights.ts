@@ -74,17 +74,20 @@ function trendToInsight(result: AnalyticsResult): InsightCard | null {
   };
 
   const weeklyChange = trend.slopeMgdlPerDay !== null ? trend.slopeMgdlPerDay * 7 : null;
+  // The direction is already in the sentence ("trending down, by about ..."),
+  // so the amount carries none: it used to read "trending down, by about
+  // 0.1 mmol/L per week lower".
   const changeText =
     weeklyChange !== null
-      ? `about ${formatDelta(weeklyChange, result.displayUnit)} per week ${weeklyChange > 0 ? 'higher' : 'lower'}`
-      : 'a change';
+      ? `, by about ${formatDelta(weeklyChange, result.displayUnit)} per week`
+      : '';
 
   const summary =
     trend.classification === 'stable'
       ? `Your average glucose over this period has stayed fairly steady, without a clear upward or downward trend.`
       : trend.classification === 'more-variable'
         ? `Your day-to-day glucose swings have been trending wider over this period.`
-        : `Your average daily glucose has been trending ${trend.classification === 'falling' ? 'down' : 'up'}, by ${changeText} over the period.`;
+        : `Your average daily glucose has been trending ${trend.classification === 'falling' ? 'down' : 'up'}${changeText} over the period.`;
 
   return {
     kind: 'trend',
