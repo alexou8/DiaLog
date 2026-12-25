@@ -31,8 +31,14 @@ function effectLabel(effect: DemoEffect): string {
  * setting keeps the run number, so what changes on screen is the setting and
  * not a new draw of luck; "Run it again" is the button for luck.
  */
-export function ExperimentDemo({ tally }: { tally: DemoTally }) {
-  const [effect, setEffect] = useState<DemoEffect>(DEMO_OPENING.effect);
+export function ExperimentDemo({
+  tally,
+  opening = DEMO_OPENING.effect,
+}: {
+  tally: DemoTally;
+  opening?: DemoEffect;
+}) {
+  const [effect, setEffect] = useState<DemoEffect>(opening);
   const [blocks, setBlocks] = useState<DemoBlocks>(DEMO_OPENING.blocks);
   const [run, setRun] = useState<number>(DEMO_OPENING.run);
   const { days, analysis, text } = useMemo(
@@ -85,6 +91,11 @@ export function ExperimentDemo({ tally }: { tally: DemoTally }) {
             <h3 className="mb-4 mt-1 text-xl font-semibold tracking-tight">{text.headline}</h3>
             <Estimate text={text} habit={DEMO_HABIT} />
           </div>
+          {/* One run can be lucky, so how often it goes this way sits beside it. */}
+          <p className="mt-3 text-sm">
+            In {DEMO_REPEATS} repeats: supported {counts.supported}, inconclusive{' '}
+            {counts.inconclusive}, not supported {counts['not-supported']}.
+          </p>
           <details className="mt-5 border-y border-line">
             <summary className="dl-target cursor-pointer py-3 font-semibold">
               How DiaLog reached that

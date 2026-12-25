@@ -99,6 +99,7 @@ export function ChartFrame({
   children,
   table,
   footer,
+  method,
 }: {
   title: string;
   /** One or two sentences describing what the chart shows, in plain language. */
@@ -106,6 +107,11 @@ export function ChartFrame({
   children: ReactNode;
   table: { caption: string; head: string[]; rows: (string | number)[][] };
   footer?: ReactNode;
+  /**
+   * For a chart shown where space is short: how it was made. The summary then
+   * moves into the disclosure with it. The chart's own label still has it.
+   */
+  method?: ReactNode;
 }) {
   return (
     <figure className="m-0">
@@ -113,12 +119,18 @@ export function ChartFrame({
       <div role="img" aria-label={`${title}. ${summary}`} className="w-full">
         {children}
       </div>
-      <p className="mt-2 text-sm text-ink-muted">{summary}</p>
+      {method ? null : <p className="mt-2 text-sm text-ink-muted">{summary}</p>}
       {footer}
       <details className="mt-2">
         <summary className="cursor-pointer text-sm font-semibold text-brand-ink">
-          View this chart as a table
+          {method ? 'How to read this, and how it was made' : 'View this chart as a table'}
         </summary>
+        {method ? (
+          <div className="mt-2 space-y-2 text-sm text-ink-muted">
+            <p>{summary}</p>
+            <p>{method}</p>
+          </div>
+        ) : null}
         {/* One scroller, and one the keyboard can reach. The table brings its own
             horizontal scroller, which no key could move on a narrow screen. */}
         <div

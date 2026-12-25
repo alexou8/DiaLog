@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { ButtonLink } from '@/components/ui';
 import { analyseDemoDays, buildGradeTimeline } from '@/lib/demo/evidence-demo';
 import { runDemoImport } from '@/lib/demo/import-demo';
@@ -7,6 +8,7 @@ import { buildDemoTally } from '@/lib/demo/experiment-demo';
 import { EvidenceDemo } from './EvidenceDemo';
 import { ExperimentDemo } from './ExperimentDemo';
 import { ImportDemo } from './ImportDemo';
+import { LinkedExperimentDemo } from './LinkedExperimentDemo';
 
 export const metadata: Metadata = {
   title: 'Live demo',
@@ -27,6 +29,7 @@ function pValueAt(days: number, kind: string): string {
 export default async function DemoPage() {
   const timeline = buildGradeTimeline();
   const demoImport = await runDemoImport();
+  const tally = buildDemoTally();
 
   return (
     <div className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
@@ -44,7 +47,9 @@ export default async function DemoPage() {
         </p>
       </header>
 
-      <ExperimentDemo tally={buildDemoTally()} />
+      <Suspense fallback={<ExperimentDemo tally={tally} />}>
+        <LinkedExperimentDemo tally={tally} />
+      </Suspense>
 
       <EvidenceDemo timeline={timeline} />
 

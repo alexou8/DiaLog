@@ -44,8 +44,8 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           # Single source of truth for the Node major: `.nvmrc` (22). A bump
           # there moves every job at once instead of four hard-coded numbers.
@@ -109,8 +109,8 @@ jobs:
       TEST_DIRECT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/dialog_test?schema=public
 
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           # Single source of truth for the Node major: `.nvmrc` (22). A bump
           # there moves every job at once instead of four hard-coded numbers.
@@ -150,8 +150,8 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           # Single source of truth for the Node major: `.nvmrc` (22). A bump
           # there moves every job at once instead of four hard-coded numbers.
@@ -161,7 +161,7 @@ jobs:
       - run: npm ci
 
       - name: Cache Next.js build cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'prisma/schema.prisma', 'next.config.ts') }}
@@ -171,7 +171,7 @@ jobs:
       - name: Production build
         run: npm run build
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: nextjs-build
           # `.next/cache` is excluded on purpose: it's large, and it's already
@@ -225,8 +225,8 @@ jobs:
       PLAYWRIGHT_SKIP_BUILD: '1'
 
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           # Single source of truth for the Node major: `.nvmrc` (22). A bump
           # there moves every job at once instead of four hard-coded numbers.
@@ -238,7 +238,7 @@ jobs:
       # postinstall already does it — but the downloaded .next below still
       # needs a Prisma client on disk, which postinstall provides.
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: nextjs-build
           path: .next
@@ -266,7 +266,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-webkit-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
@@ -296,7 +296,7 @@ jobs:
       # run that needs it. Uploading on success too keeps traces for passing
       # runs; there are no retries (playwright.config.ts), so nothing hides
       # behind a green result.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !cancelled() }}
         with:
           name: playwright-report
@@ -325,8 +325,8 @@ jobs:
         working-directory: ml
 
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.11'
           cache: pip

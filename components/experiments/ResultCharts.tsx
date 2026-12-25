@@ -192,11 +192,14 @@ export function DifferenceChart({
   worthwhileMgdl,
   habit,
   unit,
+  method,
 }: {
   analysis: ExperimentAnalysis;
   worthwhileMgdl: number;
   habit: Habit;
   unit: GlucoseUnit;
+  /** See `ChartFrame`. */
+  method?: string;
 }) {
   const { differenceMgdl, interval } = analysis;
   if (differenceMgdl === null || interval === null) return null;
@@ -205,6 +208,7 @@ export function DifferenceChart({
 
   return (
     <ChartFrame
+      method={method}
       title={`Average difference, ${habit.habitDays} minus ${habit.usualDays}`}
       summary={`The mark is the average difference and the bar is its plausible range (95% interval). Left of zero means a lower change on ${habit.habitDays}. The dashed line is ${worthwhile} less, the size this plan set out to find.`}
       table={{

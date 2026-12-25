@@ -2,6 +2,8 @@ import { DifferenceChart } from '@/components/experiments/ResultCharts';
 import { Estimate } from '@/components/experiments/Estimate';
 import { formatDelta } from '@/lib/analytics/format';
 import {
+  DEMO_EFFECT_NAMES,
+  DEMO_EFFECT_PARAM,
   DEMO_EFFECTS,
   DEMO_HABIT,
   DEMO_OPENING,
@@ -24,10 +26,12 @@ const LABELS: Record<DemoEffect, string> = { 0: 'No effect', 18: 'Modest', 36: '
  */
 export function HeroResult() {
   const { blocks, run, effect: opening } = DEMO_OPENING;
+  const method = `The same ${blocks * 2} evenings each time. Only what the walk does changes: a smaller rise of ${formatDelta(18, 'MMOLL')} is modest and ${formatDelta(36, 'MMOLL')} is strong. The analysis is not told which.`;
   const options = DEMO_EFFECTS.map((effect) => {
     const { analysis, text } = runDemoExperiment(effect, blocks, run);
     return {
       label: LABELS[effect],
+      href: `/demo?${DEMO_EFFECT_PARAM}=${DEMO_EFFECT_NAMES[effect]}#experiment`,
       headline: text.headline,
       estimate: <Estimate text={text} habit={DEMO_HABIT} />,
       chart: (
@@ -36,16 +40,11 @@ export function HeroResult() {
           worthwhileMgdl={WORTHWHILE_DIFFERENCE_MGDL}
           habit={DEMO_HABIT}
           unit="MMOLL"
+          method={method}
         />
       ),
     };
   });
 
-  return (
-    <HeroSwitch
-      options={options}
-      opening={DEMO_EFFECTS.indexOf(opening)}
-      note={`The same ${blocks * 2} evenings each time. Only what the walk does changes: a smaller rise of ${formatDelta(18, 'MMOLL')} is modest and ${formatDelta(36, 'MMOLL')} is strong. The analysis is not told which.`}
-    />
-  );
+  return <HeroSwitch options={options} opening={DEMO_EFFECTS.indexOf(opening)} />;
 }

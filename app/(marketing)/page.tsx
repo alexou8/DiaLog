@@ -90,12 +90,6 @@ export default function LandingPage() {
           </div>
           <div className="lg:row-span-2">
             <HeroResult />
-            <p className="dl-meta mt-3 text-ink-muted">
-              <Link href="/demo#experiment" className="underline underline-offset-4">
-                Open this experiment in the demo
-              </Link>{' '}
-              to change the number of days and run it again.
-            </p>
           </div>
           <div className="max-w-2xl text-sm text-ink-muted">
             <p>For prediabetes, type 2 diabetes, and anyone tracking their glucose.</p>

@@ -3,10 +3,10 @@
 What changed for people who use or run DiaLog. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 1.1.0
+## 1.1.0 - 2026-12-25
 
-Not released yet. This is the first version to be tagged; `package.json` said
-1.0.0 before it, with no release to match.
+The first version to be tagged. `package.json` said 1.0.0 before it, with no
+release to match.
 
 DiaLog could tell you that two things happened together. It can now test
 whether an everyday habit makes a difference to your own glucose, and say how
@@ -60,7 +60,12 @@ migrated database if you need to go back.
 - Omron blood pressure is stored as blood pressure.
 - LibreView rows with an implausible value are counted once.
 - An import whose rows were all rejected, or which left out an unusable value,
-  no longer says that everything is already in DiaLog.
+  or a detail the stored record does not have, such as a pulse, no longer says
+  that everything is already in DiaLog.
+- Undoing an import while it is still being saved can no longer leave records
+  behind without their import.
+- One glucose reading is no longer counted as two mornings when two sleeps ended
+  within six hours before it.
 - Entries dated in the future no longer appear on the dashboard as today's.
 
 ### Security

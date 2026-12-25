@@ -1,9 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { useId, useState, type ReactNode } from 'react';
 
 interface HeroOption {
   label: string;
+  /** The demo, opened on this option. */
+  href: string;
   headline: string;
   estimate: ReactNode;
   chart: ReactNode;
@@ -13,11 +16,9 @@ interface HeroOption {
 export function HeroSwitch({
   options,
   opening,
-  note,
 }: {
   options: readonly HeroOption[];
   opening: number;
-  note: string;
 }) {
   const [chosen, setChosen] = useState(opening);
   const name = useId();
@@ -53,7 +54,12 @@ export function HeroSwitch({
         <div className="mt-2">{shown.estimate}</div>
       </div>
       <div className="mt-5">{shown.chart}</div>
-      <p className="mt-4 text-sm text-ink-muted">{note}</p>
+      <p className="mt-4 border-t border-line pt-3 text-sm text-ink-muted">
+        <Link href={shown.href} className="underline underline-offset-4">
+          Open this experiment in the demo
+        </Link>{' '}
+        to change the number of days and run it again.
+      </p>
     </div>
   );
 }

@@ -39,6 +39,21 @@ test.describe('public demo', () => {
     await expect(page.getByRole('radio', { name: 'No effect' })).toBeChecked();
     await expect(verdict).toContainText('Not supported: a drop of 1.0 mmol/L or more is unlikely');
     await assertNoSeriousViolations(page, '/ after switching the example');
+
+    // The choice goes along to the demo.
+    await page.getByRole('radio', { name: 'Modest' }).check();
+    await page.getByRole('link', { name: 'Open this experiment in the demo' }).click();
+    await expect(page).toHaveURL('/demo?walk=modest#experiment');
+    const scene = page.getByRole('region', { name: /^Run an experiment on/ });
+    await expect(scene.getByRole('radio', { name: '1.0 mmol/L smaller rise' })).toBeChecked();
+    await expect(scene.getByRole('status')).toContainText('Inconclusive: your days varied');
+    await expect(
+      scene.getByText(/^In 200 repeats: supported \d+, inconclusive \d+, not supported \d+\.$/),
+    ).toBeVisible();
+
+    // An address nobody made keeps the usual opening.
+    await page.goto('/demo?walk=enormous');
+    await expect(scene.getByRole('radio', { name: '2.0 mmol/L smaller rise' })).toBeChecked();
   });
 
   test('an experiment comes out supported or inconclusive, and says why', async ({ page }) => {

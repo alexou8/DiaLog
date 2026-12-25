@@ -25,8 +25,9 @@ run in your browser over invented evenings.
   and a grade says what is holding it back.
   [`lib/domain/evidence.ts`](lib/domain/evidence.ts) ·
   [tests](tests/unit/demo/evidence-demo.test.ts)
-- **Re-importing a file adds nothing.** Six vendor connectors and three generic
-  fallbacks, preview before commit, and a reason for every rejected row.
+- **Re-importing a file adds nothing.** Connectors for five outside sources and
+  DiaLog's own older format, three generic fallbacks, a preview before saving,
+  and a reason for every rejected row.
   [`lib/import/`](lib/import) ·
   [tests](tests/integration/import-pipeline.test.ts)
 - **The AI never sees your stored records.** It gets computed findings instead,
