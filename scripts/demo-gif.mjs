@@ -65,6 +65,7 @@ try {
   });
 
   const list = path.join(frames, 'frames.txt');
+  const total = timeline.reduce((sum, f) => sum + f.seconds, 0);
   const quoted = (file) => `file '${file.replaceAll('\\', '/')}'`;
   writeFileSync(
     list,
@@ -79,11 +80,12 @@ try {
       ...['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list],
       '-vf',
       'fps=15,split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
-      ...['-loop', '0', OUT],
+      // The last frame is listed twice, or ffmpeg ignores its duration; the cut
+      // stops it from also playing twice.
+      ...['-t', String(total), '-loop', '0', OUT],
     ],
     { stdio: 'inherit' },
   );
-  const total = timeline.reduce((sum, f) => sum + f.seconds, 0);
   console.log(`wrote ${OUT}: ${timeline.length} frames, ${total.toFixed(1)} s`);
 } finally {
   rmSync(frames, { recursive: true, force: true });
