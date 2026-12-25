@@ -7,7 +7,7 @@
  * whatever app you use and upload it" work even for devices we have no
  * dedicated connector for.
  */
-import { mapGlucoseContext, normalizeGlucoseValue } from '../normalize';
+import { mapGlucoseContext, markRowPartial, normalizeGlucoseValue } from '../normalize';
 import { parseTimestamp, resolveDateOrder } from '../parse';
 import type {
   DeviceConnector,
@@ -260,6 +260,7 @@ export function parseGenericCsv(
 
   // Pass 2: build records.
   dataRows.forEach((row, i) => {
+    const recordsBefore = records.length;
     const rowNumber = rowNumberOf(i);
     const rawRow = row.join(',');
     const rejected = layout.rejectRow?.(row, headers);
@@ -352,6 +353,8 @@ export function parseGenericCsv(
         }
       }
     }
+
+    if (records.length > recordsBefore) markRowPartial(issues, rowNumber);
   });
 
   return { records, issues, rowsTotal: dataRows.length, detectedUnit, warnings };

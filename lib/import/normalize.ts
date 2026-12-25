@@ -104,12 +104,13 @@ export const INT4_MAX = 2_147_483_647;
  * one of them is a count or a duration, so negatives are rejected too.
  * tests/unit/import/storage-constraints.test.ts reads the schema and fails if
  * an importable model gains an Int or Float column missing from these lists.
- * (Medication `dose` is a String column, and blood pressure, hydration,
- * symptom and mood are not importable kinds, so none of them belong here.)
+ * (Medication `dose` is a String column, and hydration, symptom and mood are
+ * not importable kinds, so none of them belong here.)
  */
 export const INT_FIELDS = {
   exercise: ['durationMin', 'steps'],
   sleep: ['durationMin', 'quality'],
+  bloodPressure: ['systolic', 'diastolic', 'pulse'],
 } as const satisfies Partial<Record<NormalizedRecord['kind'], readonly string[]>>;
 
 /** Numeric `Float` columns, which only need to be finite. */
@@ -178,6 +179,17 @@ export function pushIfStorable(
   const issue = storageIssueFor(record);
   if (issue) issues.push({ rowNumber, ...issue, ...(rawRow === undefined ? {} : { rawRow }) });
   else records.push(record);
+}
+
+/**
+ * For rows that can hold several values: call it once the row has been read and
+ * has produced a record. Its issues then cost it a value, not its place, and
+ * must not tell the person that the row was not imported.
+ */
+export function markRowPartial(issues: RowIssue[], rowNumber: number): void {
+  for (let i = issues.length - 1; i >= 0 && issues[i]!.rowNumber === rowNumber; i--) {
+    issues[i] = { ...issues[i]!, partial: true };
+  }
 }
 
 /**

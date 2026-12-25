@@ -13,6 +13,29 @@
  */
 import type { Finding } from '@/lib/domain/evidence';
 
+/** A number, and how many distinct records it was computed from. */
+export interface SharedNumber {
+  value: number;
+  records: number;
+}
+
+/** A glucose number quoted in a finding, exactly as the statement writes it. */
+export interface SharedFigure {
+  label: string;
+  text: string;
+  records: number;
+}
+
+/**
+ * The numbers that may go to an external provider, chosen together so that no
+ * combination of them isolates a few readings. A finding missing from
+ * `findings` may not be sent.
+ */
+export interface ShareableEvidence {
+  summary: Record<string, SharedNumber>;
+  findings: Record<string, SharedFigure[]>;
+}
+
 export interface EvidenceBundle {
   generatedAt: string;
   periodStart: string;
@@ -26,6 +49,8 @@ export interface EvidenceBundle {
     coverageDays: number;
     skippedAnalyses: { analysis: string; reason: string }[];
   };
+  /** Absent means nothing but counts may be sent (see external-bundle.ts). */
+  shareable?: ShareableEvidence;
 }
 
 export type { Finding };

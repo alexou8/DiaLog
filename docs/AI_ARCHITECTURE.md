@@ -1,6 +1,6 @@
 # AI architecture
 
-DiaLog's AI assistant is built so that the model never sees a health record — only pre-aggregated, evidence-graded statistics — and every response it produces is filtered through deterministic guardrails before a user sees it. This document describes that pipeline precisely, citing the files that implement each piece.
+DiaLog's AI layer receives two kinds of input, and treats them differently. What comes from the **stored record** arrives only as pre-aggregated, evidence-graded statistics, never as individual readings or entries. What the **user types** for it to work on, a question or a quick-log entry, is passed word for word, and reaches an external provider only if that user has consented. Every response is filtered through deterministic guardrails before a user sees it. This document describes that pipeline precisely, citing the files that implement each piece.
 
 ## The analytics → evidence → AI separation
 
@@ -30,6 +30,13 @@ DiaLog's AI assistant is built so that the model never sees a health record — 
 
 1. **Structurally** — `lib/ai/**` has no import of anything under `lib/analytics/**`; the only bridge is `lib/services/analytics-service.ts`.
 2. **At runtime** — `assertNoRawRecords()` (`lib/ai/pipeline.ts`) walks the bundle before every AI call and throws if `summary` contains a non-scalar value, if `findings` contains anything that isn't `Finding`-shaped, or if a finding's `metrics` contains an array/object — i.e. if a raw record array ever leaked into the bundle by mistake, the call fails loudly instead of silently sending it.
+3. **Before an external provider** — `toExternalBundle()` (`lib/ai/external-bundle.ts`) builds a new, smaller bundle from an allowlist. An average over one reading is that reading, so an "aggregate" is not private by itself. Every glucose number in the external bundle therefore carries `records`, the count of distinct records it was computed from, and is sent only when that is at least 5 (`MIN_SHARED_GROUP`). A finding's `metrics` never leave: only its statement does, with each number in it listed and counted, and a statement quoting a number that is not listed is dropped.
+
+   Two numbers can each cover enough readings and still give one away by subtraction, so they are also checked together. The analytics keep the weight of every reading in every stated number (`lib/analytics/figures.ts`), and `chooseShareable()` (`lib/services/evidence-bundle.ts`) adds a finding only if no sum or difference of the chosen numbers can come from fewer than 5 readings. `tests/unit/ai/external-payload.test.ts` generates small records, reads the request that is sent, and tries every group of one to four readings against it.
+
+   The median is never sent, because with an odd count it is one exact reading, and neither is the weekly change, which can come from two days. Held-back findings are listed among the skipped analyses. An external answer is checked against the bundle that provider received. The local engine runs inside the deployment and gets the whole bundle, including when it stands in for an external provider that failed.
+
+   This is a floor, not anonymity. Five is a chosen number, counts are still sent, a percentage can show that one reading was out of range, and payloads sent on different days could be compared with each other.
 
 ## What the LLM does and does not receive
 
@@ -70,9 +77,9 @@ export interface Finding {
 }
 ```
 
-**Never sent**: individual glucose readings, meal descriptions, medication names/doses, symptom or mood notes, or any other raw record. **Sent**: counts, averages, percentages, evidence-graded statements about patterns (e.g. "your post-dinner readings are higher on days without an evening walk"), and which analyses were skipped and why. `toEvidenceBundle()` (`lib/services/analytics-service.ts`) is the single function that constructs this from an `AnalyticsResult` — it maps scalar summary numbers (already unit-converted for display) and passes `result.findings` through unchanged. Each finding's `statement` text is already worded in the user's chosen unit by that point: `analyzeUser()` passes `profile.glucoseUnit` into the analytics engine as `AnalyticsInput.displayUnit`, and every finding-building function in `lib/analytics/*` renders its numbers through `lib/analytics/format.ts` (`formatLevel()`/`formatDelta()`), never mg/dL text hardcoded, so an mmol/L user reads mmol/L in an assistant answer too.
+**Never in the bundle**: stored glucose readings, meal descriptions, medication names/doses, symptom or mood notes, or any other raw record. **In the bundle**: counts, averages, percentages, evidence-graded statements about patterns (e.g. "your post-dinner readings are higher on days without an evening walk"), and which analyses were skipped and why (which can say that a personal experiment is running). `toEvidenceBundle()` (`lib/services/analytics-service.ts`) is the single function that constructs this from an `AnalyticsResult` — it maps scalar summary numbers (already unit-converted for display) and passes `result.findings` through unchanged (an external provider gets the smaller bundle described above instead). Each finding's `statement` text is already worded in the user's chosen unit by that point: `analyzeUser()` passes `profile.glucoseUnit` into the analytics engine as `AnalyticsInput.displayUnit`, and every finding-building function in `lib/analytics/*` renders its numbers through `lib/analytics/format.ts` (`formatLevel()`/`formatDelta()`), never mg/dL text hardcoded, so an mmol/L user reads mmol/L in an assistant answer too.
 
-The bundle is not the only thing a request carries: the user's **question**, and the **quick-log or note text** for the parsing tasks, are sent as the user message, word for word. That free text is why the consent gate below exists.
+The bundle is not the only thing a request carries: the user's **question**, and the **quick-log or note text** for the parsing tasks, are sent as the user message, word for word. If that text contains a reading, a dose or a meal, the provider sees it. That is why the consent gate below exists.
 
 ## The consent gate
 
@@ -169,7 +176,7 @@ Every function here is pure — no I/O, no provider calls — so it is fully uni
 
 - Numbers in model prose are not checked against the bundle, so an invented "your average is 182" in `detail` is not caught (only confidence is capped).
 - Output in a language other than English, French or (partly) Spanish is not reliably filtered.
-- The trend label for a significantly falling mean is still `improving` in `lib/analytics/ml/trend.ts`, because renaming it needs coordinated changes in `lib/analytics/insights.ts` and `app/app/reports/page.tsx`. Until then, `lib/ai/prompts.ts` rewrites it to `falling` before the bundle reaches a model, and the system prompt forbids "improving"/"worsening".
+- The trend label is direction only (`rising`, `falling`, `stable`, `more-variable`), because a falling average is not an improvement for someone with frequent lows. `lib/ai/prompts.ts` still maps the old `improving` label to `falling` before a bundle reaches a model, and the system prompt forbids "improving"/"worsening".
 
 ## Evidence-grading thresholds (`lib/domain/evidence.ts`)
 
@@ -192,6 +199,8 @@ Every analytical statement is graded by how many observations support it, using 
 This is a first-class outcome, not an error path:
 
 - `lib/analytics/engine.ts`'s `runAnalytics()` explicitly records `skippedAnalyses` with a human-readable reason whenever trend detection, day-pattern clustering, feature importance, or any of the five association kinds (`post-meal-carb-bucket`, `post-dinner-activity`, `sleep-duration`, `fasting-weekday-weekend`, `stress`) don't have enough paired data — e.g. _"Fewer than 10 days with a glucose reading (have 4)."_
+- Factor rankings (`lib/analytics/ml/importance.ts`) are shown only after 30 usable meals on at least 10 separate days, only if the model predicts later days better than the person's own running average, and only for factors whose direction survives resampling whole days. Otherwise the reason goes into `skippedAnalyses`.
+- While a personal experiment runs, the analyses that would reveal its result early are withheld and listed in `skippedAnalyses` with that reason, so the assistant cannot give the answer away either. See [EXPERIMENTS.md](EXPERIMENTS.md).
 - The local provider's `buildNotEnoughDataAnswer()` turns those skip reasons directly into actionable suggestions ("Log more meal records — you currently have 3 for this period").
 - `enforceClaimConsistency()` guarantees that even a live LLM cannot override this: if every finding is `INSUFFICIENT`, the final answer is forced to `notEnoughData: true` regardless of what the model produced.
 - The weekly narrative and meal/note parsers each have their own explicit "not enough data yet" / "everything unparsed" shape rather than a generic error, so the UI always has something honest to render.

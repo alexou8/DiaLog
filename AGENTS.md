@@ -29,6 +29,8 @@ npm test                 # unit suite only — no database needed
 npm run test:integration # integration + security suite — needs a real Postgres
 npm run test:e2e         # Playwright e2e + axe accessibility (serves on port 3100)
 npm run build            # prisma generate && next build
+npm run screenshots      # regenerate docs/screenshots (needs a build and a seeded database)
+npm run demo:gif         # record docs/demo.gif from /demo (needs a build and ffmpeg)
 npm run audit            # npm audit --omit=dev --audit-level=high (CI runs it)
 npm run db:migrate       # prisma migrate dev
 npm run db:seed          # tsx prisma/seed.ts
@@ -51,21 +53,23 @@ back.
 
 ## Layout
 
-| Path             | What it owns                                                                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/`           | Routes. `(marketing)/` public pages, `(auth)/` sign-in & sign-up, `app/` the authenticated product, `api/` route handlers (auth callbacks, export, health).   |
-| `components/`    | `ui/` design-system primitives, `auth/`, `charts/`.                                                                                                           |
-| `lib/actions/`   | Server Actions — the mutation path for the app UI.                                                                                                            |
-| `lib/services/`  | Orchestration between actions/routes and the lower-level libs.                                                                                                |
-| `lib/import/`    | `parse` → connector `parse()` → `normalize` → `dedupe` → `summary`. `connectors/` holds one file per device/vendor.                                           |
-| `lib/analytics/` | `engine.ts` orchestrates `glucose`, `associations`, `stats` and `ml/` (anomaly, cluster, trend, importance) into an `AnalyticsResult`.                        |
-| `lib/ai/`        | Provider abstraction (`providers/` local, anthropic, openai), prompts, Zod schemas, `guardrails.ts`, `redact.ts`.                                             |
-| `lib/auth/`      | JWT session cookie, bcrypt passwords, rate limiting, audit log, `oauth/` (Google).                                                                            |
-| `lib/domain/`    | `units` (mg/dL ↔ mmol/L), `thresholds`, `evidence` grading, `time`, `dedupe`.                                                                                |
-| `lib/db/`        | Prisma client singleton and health-record query helpers.                                                                                                      |
-| `prisma/`        | Schema, migrations, seed.                                                                                                                                     |
-| `ml/`            | Standalone Python project (pytest). Independent of the Node build.                                                                                            |
-| `docs/`          | PRD, ARCHITECTURE, DATA, SECURITY, ACCESSIBILITY, AI_ARCHITECTURE, ML_PIPELINE, DEPLOYMENT, DEVICE_INTEGRATIONS. Read the relevant one before a large change. |
+| Path               | What it owns                                                                                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/`             | Routes. `(marketing)/` public pages, `(auth)/` sign-in & sign-up, `app/` the authenticated product, `api/` route handlers (auth callbacks, export, health).                             |
+| `components/`      | `ui/` design-system primitives, `auth/`, `charts/`.                                                                                                                                     |
+| `lib/actions/`     | Server Actions — the mutation path for the app UI.                                                                                                                                      |
+| `lib/services/`    | Orchestration between actions/routes and the lower-level libs.                                                                                                                          |
+| `lib/import/`      | `parse` → connector `parse()` → `normalize` → `dedupe` → `summary`. `connectors/` holds one file per device/vendor.                                                                     |
+| `lib/analytics/`   | `engine.ts` orchestrates `glucose`, `associations`, `stats` and `ml/` (anomaly, cluster, trend, importance) into an `AnalyticsResult`.                                                  |
+| `lib/experiments/` | Personal experiments: habits, design, exact test, wording. Pure. Read `docs/EXPERIMENTS.md` before changing a rule; bump `PLAN_VERSION` if you do.                                      |
+| `lib/ai/`          | Provider abstraction (`providers/` local, anthropic, openai), prompts, Zod schemas, `guardrails.ts`, `redact.ts`.                                                                       |
+| `lib/auth/`        | JWT session cookie, bcrypt passwords, rate limiting, audit log, `oauth/` (Google).                                                                                                      |
+| `lib/domain/`      | `units` (mg/dL ↔ mmol/L), `thresholds`, `evidence` grading, `time`, `dedupe`.                                                                                                          |
+| `lib/demo/`        | Database-free modules behind the public `/demo` page, plus the synthetic history generator `prisma/seed.ts` shares.                                                                     |
+| `lib/db/`          | Prisma client singleton and health-record query helpers.                                                                                                                                |
+| `prisma/`          | Schema, migrations, seed.                                                                                                                                                               |
+| `ml/`              | Standalone Python project (pytest). Independent of the Node build.                                                                                                                      |
+| `docs/`            | PRD, ARCHITECTURE, DATA, SECURITY, ACCESSIBILITY, AI_ARCHITECTURE, EXPERIMENTS, ML_PIPELINE, DEVELOPMENT, DEPLOYMENT, DEVICE_INTEGRATIONS. Read the relevant one before a large change. |
 
 ## Invariants
 
@@ -101,8 +105,10 @@ DTD (an entity-free subset, as in Apple Health's export.xml, is stripped before
 parsing): entity-expansion bombs blow up after the file-size check passes, so
 the size ceiling cannot bound them.
 
-**AI.** The AI layer never sees raw health records — only the evidence-graded
-`AnalyticsResult` / `EvidenceBundle`. Provider resolution is explicit arg →
+**AI.** The AI layer never sees stored health records — only the evidence-graded
+`EvidenceBundle`. Text the user types (a question, a quick-log entry) is
+different: it is passed word for word, so never describe the assistant as unable
+to receive health data. Provider resolution is explicit arg →
 `AI_PROVIDER` → `local`, falling back to `local` when the chosen provider is
 unavailable. The consent gate lives inside the pipeline (`callProvider` throws
 if an `isExternal` provider is reached without consent) — a caller cannot skip
@@ -195,7 +201,7 @@ you verified and which you could not.
   sequentially on purpose: every file shares one physical database.
   `setup-env.ts` overrides the connection URL before Prisma is imported. Point
   it elsewhere with `TEST_DATABASE_URL`, not `DATABASE_URL`.
-- **E2E** (`tests/e2e/`) — Playwright + axe, served on **port 3100**. Runs
+- **E2E** (`tests/e2e/`) — Playwright + axe, served on **port 3100** (`E2E_PORT`). Runs
   `workers: 1`, `fullyParallel: false` on purpose: the specs share a small pool
   of accounts (sign-up is rate limited) and several assert on record counts.
   There are no retries, in CI or locally: a test that needs a second attempt is
@@ -272,10 +278,10 @@ rather than talking to the user directly:
 ## Accessibility
 
 This is an accessibility-first product with an axe-core e2e suite, but that
-suite is a sample, not a proof: `tests/e2e/accessibility.spec.ts` checks twelve
-hand-listed routes (plus the two password-recovery pages in
-`password-reset.spec.ts`), out of 35 page routes. A page not on that list is
-not checked by anything, so add a new route to it or audit the page by hand.
+suite is a floor, not a proof. Every page route is checked as it first renders;
+the list is `tests/e2e/axe-routes.ts`, and
+`tests/unit/a11y-route-inventory.test.ts` fails when a new page is missing from
+it. Add the page there. States reached by interaction still need their own check.
 Treat WCAG 2.2 conformance as part of the definition of done for any UI change,
 not an optional extra. Meaning is never encoded in colour alone; every chart ships a
 real `<table>` data alternative; focus must stay visible; contrast must hold in

@@ -30,8 +30,9 @@ export const EXPORT_PAGE_SIZE = 2_000;
 /**
  * 2: `rowLimit` is now `null` (no cap) and `meta.*.truncated` is always false.
  * The record shapes are unchanged from version 1.
+ * 3: adds `experiments`. Nothing that was there before changed.
  */
-export const EXPORT_SCHEMA_VERSION = 2;
+export const EXPORT_SCHEMA_VERSION = 3;
 
 export type ExportRecordType =
   | 'glucose'
@@ -100,6 +101,8 @@ export interface JsonExport {
   };
   devices: unknown[];
   importBatches: unknown[];
+  /** Personal experiments, with every planned day and the stored result. */
+  experiments: unknown[];
   meta: Partial<Record<ExportRecordType, ExportMeta>>;
 }
 
@@ -646,7 +649,7 @@ async function* jsonChunks(
   const indent = (value: unknown, depth: number) =>
     JSON.stringify(value, null, 2).replace(/\n/g, `\n${'  '.repeat(depth)}`);
 
-  const head: Omit<JsonExport, 'records' | 'devices' | 'importBatches' | 'meta'> = {
+  const head: Omit<JsonExport, 'records' | 'devices' | 'importBatches' | 'experiments' | 'meta'> = {
     exportedAt: new Date().toISOString(),
     schemaVersion: EXPORT_SCHEMA_VERSION,
     rowLimit: null,
@@ -687,8 +690,9 @@ async function* jsonChunks(
   }
   yield '  },\n';
 
-  // Devices and import batches are a handful of rows per account (imports are
-  // rate limited), so these two are read in one query each.
+  // Devices, import batches and experiments are a handful of rows per account
+  // (imports are rate limited, and only one experiment runs at a time), so
+  // these are read in one query each.
   const devices = await prisma.device.findMany({
     where: { userId },
     orderBy: { createdAt: 'asc' },
@@ -696,6 +700,11 @@ async function* jsonChunks(
   const importBatches = await prisma.importBatch.findMany({
     where: { userId },
     orderBy: { createdAt: 'asc' },
+  });
+  const experiments = await prisma.experiment.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'asc' },
+    include: { days: { orderBy: [{ blockIndex: 'asc' }, { position: 'asc' }] } },
   });
   const tail = {
     devices: devices.map((d) => ({
@@ -716,6 +725,27 @@ async function* jsonChunks(
       deviceId: b.deviceId,
       createdAt: b.createdAt.toISOString(),
       finishedAt: b.finishedAt?.toISOString() ?? null,
+    })),
+    experiments: experiments.map((e) => ({
+      id: e.id,
+      habitId: e.habitId,
+      status: e.status,
+      blocks: e.blocks,
+      seed: e.seed,
+      startDay: e.startDay,
+      endDay: e.endDay,
+      timezone: e.timezone,
+      mealType: e.mealType,
+      createdAt: e.createdAt.toISOString(),
+      endedAt: e.endedAt?.toISOString() ?? null,
+      plan: e.plan,
+      days: e.days.map((d) => ({
+        dayKey: d.dayKey,
+        block: d.blockIndex + 1,
+        arm: d.arm,
+        adherence: d.adherence,
+      })),
+      result: e.result,
     })),
     meta,
   };

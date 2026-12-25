@@ -23,7 +23,7 @@ export default function SecurityPage() {
           Sessions are signed, HTTP-only, same-site cookies. Every session carries a version number,
           so changing your password signs out all other devices immediately.
         </li>
-        <li>Sign-in and account creation are rate limited to blunt automated guessing.</li>
+        <li>Sign-in and account creation are rate limited to slow automated guessing.</li>
       </ul>
 
       <h2>Authorisation</h2>

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { APP_URL, MAIL_PORT } from './ports';
 import { provisionSecurityAccount } from './setup/security-accounts';
 
 // The app runs in a separate production-mode process. Its HTTP mail provider
@@ -37,13 +38,9 @@ test.beforeAll(async () => {
   });
   await new Promise<void>((resolve, reject) => {
     relay.once('error', reject);
-    relay.listen(3211, '127.0.0.1', resolve);
+    relay.listen(MAIL_PORT, '127.0.0.1', resolve);
   });
-  ({ email, statePath } = await provisionSecurityAccount(
-    prisma,
-    `reset-${randomUUID()}`,
-    'http://localhost:3100',
-  ));
+  ({ email, statePath } = await provisionSecurityAccount(prisma, `reset-${randomUUID()}`, APP_URL));
 });
 test.afterAll(async () => {
   if (email) await prisma.user.deleteMany({ where: { email } });
@@ -97,6 +94,8 @@ test('request mail, reset, revoke an existing session, and sign in with the new 
     ).toBeVisible();
     expect((await response!.text()).includes(raw)).toBe(false);
     expect(page.url().includes(raw)).toBe(false);
+    // The page axe-routes.ts says this spec covers.
+    expect(new URL(page.url()).pathname).toBe('/reset-password');
     expect(
       (
         await new AxeBuilder({

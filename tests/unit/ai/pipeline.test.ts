@@ -13,7 +13,9 @@ import {
   type CompletionRequest,
   type CompletionResult,
 } from '@/lib/ai/provider';
+import type { EvidenceBundle } from '@/lib/ai/types';
 import { makeBundle, makeFinding, makeInsufficientBundle } from './fixtures';
+import { Recorder } from './recorder';
 
 class ThrowingProvider implements AIProvider {
   id = 'broken';
@@ -525,5 +527,71 @@ describe('local provider task dispatch', () => {
     });
     expect(meal.usedFallback).toBe(false);
     expect(note.usedFallback).toBe(false);
+  });
+});
+
+describe('an external provider sees less than the local engine', () => {
+  const early = makeFinding({
+    id: 'early',
+    evidenceLevel: 'EARLY',
+    kind: 'post-dinner-activity',
+    statement: 'Walk days ran 9.',
+  });
+  const strong = makeFinding({ id: 'strong', evidenceLevel: 'CONSISTENT' });
+  const ask = (provider: AIProvider, bundle: EvidenceBundle) =>
+    answerQuestion({
+      question: 'Does walking after dinner change anything?',
+      bundle,
+      detailLevel: 'standard',
+      provider,
+      externalConsent: true,
+    });
+  /** `early` was held back from external providers; `strong` was not. */
+  const bundle = makeBundle({
+    findings: [early, strong],
+    shareable: { summary: {}, findings: { strong: [] } },
+  });
+
+  it('checks its answer against what it was sent, not against what was held back', async () => {
+    const guess = {
+      citedFindingIds: ['early', 'strong'],
+      confidence: 'high',
+      notEnoughData: false,
+    };
+    const provider = new Recorder(true, { ...guess, shortAnswer: 'Your data shows a pattern.' });
+    const { answer, providerId } = await ask(provider, bundle);
+    expect(providerId).toBe('recorder');
+    expect(provider.sent).not.toContain('Walk days ran 9.');
+    expect(answer.citedFindingIds).toEqual(['strong']);
+  });
+
+  it('gives the local engine everything when it has to stand in', async () => {
+    const onlyEarly = makeBundle({ findings: [early], shareable: { summary: {}, findings: {} } });
+    const { answer, usedFallback } = await ask(new ThrowingProvider(), onlyEarly);
+    expect(usedFallback).toBe(true);
+    expect(answer).toEqual((await ask(new LocalProvider(), onlyEarly)).answer);
+    expect(answer.citedFindingIds).toEqual(['early']);
+  });
+
+  it('sends counts and nothing else when nobody decided what may be shared', async () => {
+    const provider = new Recorder(true);
+    const undecided = makeBundle({
+      summary: { readingCount: 310, average: 654.3, median: 655.4, lastReading: 656.5 },
+      findings: [strong],
+      shareable: undefined,
+    });
+    await ask(provider, undecided);
+    expect(provider.sent).toContain('310');
+    expect(provider.sent).not.toMatch(/65\d\.\d|"strong"/);
+  });
+
+  it('holds back a finding that quotes a number nobody listed', async () => {
+    const provider = new Recorder(true);
+    const loose = makeFinding({ id: 'loose', statement: 'You averaged 143 mg/dL.' });
+    await ask(
+      provider,
+      makeBundle({ findings: [loose], shareable: { summary: {}, findings: { loose: [] } } }),
+    );
+    expect(provider.sent).not.toContain('143 mg/dL');
   });
 });

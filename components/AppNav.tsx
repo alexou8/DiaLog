@@ -31,6 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/app/meals', labelKey: 'meals', icon: 'meals' },
   { href: '/app/activity', labelKey: 'activity', icon: 'activity' },
   { href: '/app/health', labelKey: 'health', icon: 'health' },
+  { href: '/app/experiments', labelKey: 'experiments', icon: 'experiments' },
   { href: '/app/assistant', labelKey: 'assistant', icon: 'assistant' },
   { href: '/app/reports', labelKey: 'reports', icon: 'reports' },
   { href: '/app/history', labelKey: 'history', icon: 'history' },

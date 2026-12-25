@@ -60,7 +60,7 @@ export async function askAssistantAction(
     };
   }
 
-  const limit = rateLimit(`ai:${user.id}`, RATE_LIMITS.ai.limit, RATE_LIMITS.ai.windowMs);
+  const limit = await rateLimit(`ai:${user.id}`, RATE_LIMITS.ai.limit, RATE_LIMITS.ai.windowMs);
   if (!limit.ok) {
     return {
       ok: false,
@@ -177,7 +177,7 @@ export async function proposeQuickLogAction(
     };
   }
 
-  const limit = rateLimit(`ai:${user.id}`, RATE_LIMITS.ai.limit, RATE_LIMITS.ai.windowMs);
+  const limit = await rateLimit(`ai:${user.id}`, RATE_LIMITS.ai.limit, RATE_LIMITS.ai.windowMs);
   if (!limit.ok) return { ok: false, message: 'Please wait a moment before trying again.' };
 
   const parsed = quickLogSchema.safeParse({ text: formData.get('text') });

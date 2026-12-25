@@ -53,6 +53,7 @@ model User {
   moods               MoodEntry[]
   notes               NoteEntry[]
   insights            Insight[]
+  experiments         Experiment[]
   conversations       AIConversation[]
   auditEvents         AuditEvent[]
   passwordResetTokens PasswordResetToken[]
@@ -202,16 +203,17 @@ model ImportBatch {
   createdAt     DateTime     @default(now())
   finishedAt    DateTime?
 
-  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device             Device?             @relation(fields: [deviceId], references: [id], onDelete: SetNull)
-  issues             ImportIssue[]
-  glucoseReadings    GlucoseReading[]
-  meals              Meal[]
-  exerciseSessions   ExerciseSession[]
-  sleepSessions      SleepSession[]
-  medicationEvents   MedicationEvent[]
-  weightMeasurements WeightMeasurement[]
-  noteEntries        NoteEntry[]
+  user                      User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device                    Device?                    @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  issues                    ImportIssue[]
+  glucoseReadings           GlucoseReading[]
+  meals                     Meal[]
+  exerciseSessions          ExerciseSession[]
+  sleepSessions             SleepSession[]
+  medicationEvents          MedicationEvent[]
+  weightMeasurements        WeightMeasurement[]
+  bloodPressureMeasurements BloodPressureMeasurement[]
+  noteEntries               NoteEntry[]
 
   @@index([userId, createdAt])
 }
@@ -428,19 +430,23 @@ model WeightMeasurement {
 }
 
 model BloodPressureMeasurement {
-  id        String     @id @default(cuid())
-  userId    String
-  takenAt   DateTime
-  systolic  Int
-  diastolic Int
-  pulse     Int?
-  note      String?
-  source    DataSource @default(MANUAL)
-  dedupeKey String
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id            String     @id @default(cuid())
+  userId        String
+  takenAt       DateTime
+  systolic      Int
+  diastolic     Int
+  pulse         Int?
+  note          String?
+  source        DataSource @default(MANUAL)
+  importBatchId String?
+  externalId    String?
+  rawPayload    Json?
+  dedupeKey     String
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
 
   @@unique([userId, dedupeKey])
   @@index([userId, takenAt])
@@ -557,6 +563,77 @@ model Insight {
   @@index([userId, generatedAt])
 }
 
+// ------------------------------------------------- personal experiments
+
+enum ExperimentStatus {
+  ACTIVE
+  COMPLETED
+  ENDED_EARLY
+}
+
+enum ExperimentArm {
+  HABIT
+  USUAL
+}
+
+enum ExperimentAdherence {
+  FOLLOWED
+  NOT_FOLLOWED
+}
+
+/// One person's randomized comparison of a habit with their usual routine
+/// (docs/EXPERIMENTS.md). Everything above `status` is fixed on creation.
+model Experiment {
+  id        String   @id @default(cuid())
+  userId    String
+  // A key from the curated list in lib/experiments/habits.ts, never free text.
+  habitId   String
+  blocks    Int
+  // Seed of the random order, kept so the draw can be checked afterwards.
+  seed      Int
+  // Local calendar days (YYYY-MM-DD) in the zone the plan was made in, which
+  // does not follow later changes to the profile.
+  startDay  String
+  endDay    String
+  timezone  String
+  mealType  MealType
+  // Outcome, window, analysis and thresholds as they stood on creation.
+  plan      Json
+  createdAt DateTime @default(now())
+
+  status    ExperimentStatus @default(ACTIVE)
+  // The owner's id while ACTIVE, null afterwards. Unique, so the database
+  // itself refuses a second running experiment, even from two tabs at once.
+  activeKey String?          @unique
+  endedAt   DateTime?
+  // Day-by-day outcomes and the analysis, written once when the result is
+  // first shown. Null until then: nothing is computed while it runs.
+  result    Json?
+  updatedAt DateTime         @updatedAt
+
+  user User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  days ExperimentDay[]
+
+  @@index([userId, createdAt])
+}
+
+model ExperimentDay {
+  id           String               @id @default(cuid())
+  experimentId String
+  blockIndex   Int
+  // 0 or 1 within the block.
+  position     Int
+  dayKey       String
+  arm          ExperimentArm
+  // Self-reported. Null means the person did not say.
+  adherence    ExperimentAdherence?
+
+  experiment Experiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+
+  @@unique([experimentId, dayKey])
+  @@unique([experimentId, blockIndex, position])
+}
+
 model AIConversation {
   id        String   @id @default(cuid())
   userId    String
@@ -604,4 +681,15 @@ model AuditEvent {
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
+}
+
+// One rate-limit budget in one time window (lib/auth/rate-limit.ts). `key` is
+// an HMAC, so a row does not reveal the address, email or account it counts,
+// and nothing links it to a User. Expired rows are deleted as the app runs.
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
 }

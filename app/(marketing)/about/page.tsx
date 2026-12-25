@@ -34,10 +34,10 @@ export default function AboutPage() {
           your logged factors move together with your glucose.
         </li>
         <li>
-          <strong>Language models only explain.</strong> The assistant never sees your raw records.
-          It receives a structured set of findings, each with its sample size and confidence, and
-          its job is to put them into readable sentences. It cannot invent a number that the
-          analysis did not produce.
+          <strong>Language models only explain.</strong> The assistant is given your question and a
+          structured set of findings, each with its sample size and confidence, not your stored
+          records. Its job is to put them into readable sentences. It cannot invent a number that
+          the analysis did not produce.
         </li>
       </ul>
 

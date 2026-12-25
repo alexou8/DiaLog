@@ -169,6 +169,9 @@ test.describe('logging records', () => {
 
     await trigger.click();
     await confirm.getByRole('button', { name: 'Yes, delete' }).click();
+    // Wait for the delete to finish. A reload sent straight after the click can
+    // be answered from before it, and then shows the old list for good.
+    await expect(rows.filter({ hasText: savedRowText })).toHaveCount(0);
     // Reload before asserting: the claim under test is that the record is gone
     // from the server, and a reload proves that rather than the client router
     // cache's view of the list.

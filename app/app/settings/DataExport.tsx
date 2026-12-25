@@ -23,7 +23,7 @@ export function DataExport({ totalRecords }: { totalRecords: number }) {
           every glucose reading so it is usable outside DiaLog too.
         </p>
         <ButtonLink href="/api/export?format=json" className="mt-3" variant="secondary">
-          <Icon name="download" /> Download everything (JSON)
+          <Icon name="download" /> Download all records (JSON)
         </ButtonLink>
       </div>
 

@@ -74,19 +74,22 @@ under-powered result cannot silently propagate into a rendered claim.
 
 ### A privacy boundary between health data and the AI layer
 
-**Decision.** `lib/ai/` is only ever handed an `AnalyticsResult` /
-`EvidenceBundle`: pre-aggregated, evidence-graded, no raw records. The local
-deterministic provider and an external API provider receive exactly the same
-shape of input.
+**Decision.** Two kinds of data reach `lib/ai/`, and they get different rules.
+What comes from the stored record arrives only as an `EvidenceBundle`:
+pre-aggregated, evidence-graded, no raw records. What the user types, a question
+or a quick-log entry, has to arrive word for word to be any use, so it goes to an
+external provider only with that user's consent.
 
 **Rejected alternative.** Passing recent records into a prompt and letting the
 model summarise. Simpler, better prose, and it puts a person's health record
 into a third-party API on every request.
 
-**Consequence.** The provider abstraction is honest by construction — turning
-on an external provider changes who computes the sentence, not what data
-leaves the deployment. `lib/ai/redact.ts` strips free text before anything
-reaches a provider marked `isExternal` without consent.
+**Consequence.** Turning on an external provider does change what leaves the
+deployment: the aggregates that cover at least five records (the average of one
+reading is that reading, which the first version overlooked), plus whatever the user typed, which may itself name a
+reading or a dose. So the gate covers everything. Without consent the local
+provider answers and nothing is sent. The gate lives inside the pipeline because
+an earlier version left it to each caller, and one of them forgot.
 
 ### Guardrails that are deliberately over-eager
 
@@ -144,7 +147,7 @@ The suites are separated by what they need, so the fast one stays fast:
 | ----------- | ------------- | -------------------------------------------------------------------------- |
 | Unit        | Nothing       | Domain rules, analytics, AI guardrails and schemas, every import connector |
 | Integration | Real Postgres | Every record type round-tripped, cross-user isolation, API security, auth  |
-| E2E         | Browser + DB  | Real user journeys, plus `@axe-core/playwright` over twelve routes         |
+| E2E         | Browser + DB  | Real user journeys, plus `@axe-core/playwright` on every page              |
 
 Two details worth calling out, because both came from debugging rather than
 from planning:
@@ -163,9 +166,9 @@ from planning:
 Stated plainly, because a portfolio project that claims to be finished is less
 credible than one that knows what it isn't:
 
-- **Rate limiting is per-instance and in-memory.** It is correct on a single
-  instance and weakens under horizontal scaling. Replacing it with a shared
-  store is the next production task.
+- **Rate limiting costs a database write per limited request.** The budgets are
+  shared by every instance and refuse attempts when the database is down, but
+  they slow password guessing, not a flood of traffic.
 - **There is no email verification concept.** Addresses are unverified, which
   bounds what account recovery can promise.
 - **There is no live device sync.** Every integration is file import. The
@@ -184,11 +187,14 @@ credible than one that knows what it isn't:
 Three problems worth talking through, and what I would change with more scale.
 
 **1. How do you stop an AI feature from leaking health data?**
-The answer that matters is architectural, not prompt engineering: make it
-impossible for the raw data to reach the provider. The interesting follow-up is
-what you give up — the assistant cannot answer questions the analytics layer
-did not anticipate, and every new capability means extending the evidence
-bundle rather than widening the prompt.
+Separate the two ways it can leak. The stored record is an architecture problem:
+hand the model aggregates, so there are no raw records in reach to leak, and hold
+back any aggregate over so few records that it gives one away. The
+user's own words are a consent problem: a question has to be sent as written, so
+the choice is whether to send it at all, and the default is no. The interesting
+follow-up is what you give up: the assistant cannot answer questions the
+analytics layer did not anticipate, and every new capability means extending the
+evidence bundle rather than widening the prompt.
 
 **2. When is it correct to build a test that reads source code?**
 Almost never, and the session-revocation guardrail is the exception that
@@ -202,8 +208,7 @@ is frequently "no finding". Designing a UI whose most common successful state
 is an absence — without it reading as a failure or an empty state — was harder
 than the statistics.
 
-**At greater scale, I would change:** the rate limiter first (shared store,
-documented fail-open/fail-closed per action sensitivity), then measure the
+**At greater scale, I would change:** first measure the
 analytics request path properly before deciding whether it needs a job boundary
 or persisted insight snapshots. I would not add features until there is
 production observability to tell me which ones are actually used.

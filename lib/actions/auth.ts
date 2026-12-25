@@ -10,13 +10,7 @@ import {
   validatePassword,
   verifyPassword,
 } from '@/lib/auth/password';
-import {
-  RATE_LIMITS,
-  accountRateLimitKey,
-  pruneRateLimits,
-  rateLimit,
-  resetRateLimit,
-} from '@/lib/auth/rate-limit';
+import { RATE_LIMITS, accountRateLimitKey, rateLimit, resetRateLimit } from '@/lib/auth/rate-limit';
 import {
   clearSessionCookie,
   isSessionSecretConfigured,
@@ -73,8 +67,7 @@ export async function signUpAction(
 ): Promise<ActionState> {
   if (!isSessionSecretConfigured()) return NOT_CONFIGURED;
 
-  pruneRateLimits();
-  const limit = rateLimit(
+  const limit = await rateLimit(
     await clientKey('signup'),
     RATE_LIMITS.signUp.limit,
     RATE_LIMITS.signUp.windowMs,
@@ -128,9 +121,8 @@ export async function signInAction(
 ): Promise<ActionState> {
   if (!isSessionSecretConfigured()) return NOT_CONFIGURED;
 
-  pruneRateLimits();
   const key = await clientKey('signin');
-  const limit = rateLimit(key, RATE_LIMITS.signIn.limit, RATE_LIMITS.signIn.windowMs);
+  const limit = await rateLimit(key, RATE_LIMITS.signIn.limit, RATE_LIMITS.signIn.windowMs);
   if (!limit.ok) return tooManySignIns(limit.retryAfterSeconds);
 
   const parsed = signInSchema.safeParse(Object.fromEntries(formData));
@@ -141,7 +133,7 @@ export async function signInAction(
   // the lookup, and identically for unknown addresses, so the limiter answers
   // the same whether or not the account exists (see accountRateLimitKey).
   const accountKey = accountRateLimitKey('signin-account', parsed.data.email);
-  const accountLimit = rateLimit(
+  const accountLimit = await rateLimit(
     accountKey,
     RATE_LIMITS.signInAccount.limit,
     RATE_LIMITS.signInAccount.windowMs,
@@ -186,7 +178,7 @@ export async function signInAction(
   // should spend it. Charged up front (atomic with the check) and refunded
   // here: without the refund, 20 ordinary sign-ins in 15 minutes locked a
   // shared account like the demo out for every visitor.
-  resetRateLimit(accountKey);
+  await resetRateLimit(accountKey);
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await audit({ userId: user.id, action: 'auth.sign_in' });
   await setSessionCookie(await signSession({ userId: user.id, tokenVersion: user.tokenVersion }));

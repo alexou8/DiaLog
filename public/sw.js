@@ -21,6 +21,7 @@ const SHELL = ['/', '/offline', '/manifest.webmanifest', '/icons/icon-192.png'];
 const CACHEABLE_PAGES = new Set([
   '/',
   '/offline',
+  '/demo',
   '/about',
   '/privacy',
   '/security',

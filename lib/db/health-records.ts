@@ -95,6 +95,40 @@ export function mealsInWindow({ userId, from, to }: WindowArgs) {
   });
 }
 
+/**
+ * The meals and readings a personal experiment may use.
+ *
+ * No reading that was already stored when the order was drawn counts, not even
+ * one from minutes before that could start the first day's measurement: a
+ * number known before the draw was not produced by it. The same goes for a meal
+ * timed on or after the first day, because imports accept times up to a day
+ * ahead. Meals from before the first day stay. They supply no number and can
+ * only leave a day out, for eating too soon before the meal being measured.
+ *
+ * Takes the client so both reads can share the caller's transaction, and runs
+ * them one after the other because a transaction is a single connection.
+ */
+export async function experimentRecords(
+  db: Prisma.TransactionClient,
+  { userId, from, to }: WindowArgs,
+  plan: { fixedAt: Date; firstDayAt: Date },
+) {
+  const inWindow = { userId, takenAt: { gte: from, lte: to } };
+  const addedSince = { createdAt: { gt: plan.fixedAt } };
+  const orderBy = { takenAt: 'asc' } as const;
+  const meals = await db.meal.findMany({
+    where: { ...inWindow, OR: [{ takenAt: { lt: plan.firstDayAt } }, addedSince] },
+    orderBy,
+    select: { id: true, takenAt: true, mealType: true, carbsG: true, description: true },
+  });
+  const glucose = await db.glucoseReading.findMany({
+    where: { ...inWindow, ...addedSince },
+    orderBy,
+    select: { id: true, takenAt: true, valueMgdl: true, context: true },
+  });
+  return { meals, glucose };
+}
+
 export function exerciseInWindow({ userId, from, to }: WindowArgs) {
   return prisma.exerciseSession.findMany({
     where: { userId, takenAt: { gte: from, lte: to } },
@@ -131,6 +165,43 @@ export function moodsInWindow({ userId, from, to }: WindowArgs) {
     where: { userId, takenAt: { gte: from, lte: to } },
     orderBy: { takenAt: 'asc' },
     select: { id: true, takenAt: true, mood: true, stress: true },
+  });
+}
+
+interface RecentArgs {
+  userId: string;
+  /** Records timestamped after this have not happened yet; see `happenedBy`. */
+  upTo: Date;
+  take: number;
+}
+
+/** The newest readings that have already happened, newest first. */
+export function recentGlucose({ userId, upTo, take }: RecentArgs) {
+  return prisma.glucoseReading.findMany({
+    where: { userId, takenAt: { lte: upTo } },
+    orderBy: { takenAt: 'desc' },
+    take,
+    select: { id: true, takenAt: true, valueMgdl: true, context: true, note: true },
+  });
+}
+
+/** The newest meals that have already happened, newest first. */
+export function recentMeals({ userId, upTo, take }: RecentArgs) {
+  return prisma.meal.findMany({
+    where: { userId, takenAt: { lte: upTo } },
+    orderBy: { takenAt: 'desc' },
+    take,
+    select: { id: true, takenAt: true, description: true, mealType: true, carbsG: true },
+  });
+}
+
+/** The newest activity that has already started, newest first. */
+export function recentExercise({ userId, upTo, take }: RecentArgs) {
+  return prisma.exerciseSession.findMany({
+    where: { userId, takenAt: { lte: upTo } },
+    orderBy: { takenAt: 'desc' },
+    take,
+    select: { id: true, takenAt: true, activity: true, durationMin: true },
   });
 }
 
@@ -240,6 +311,7 @@ export async function pageGlucose(params: {
 export async function deleteAllHealthData(userId: string) {
   const where = { userId };
   const [
+    ,
     glucose,
     meal,
     exercise,
@@ -254,8 +326,12 @@ export async function deleteAllHealthData(userId: string) {
     conversations,
     importBatches,
     insights,
+    experiments,
     devices,
   ] = await prisma.$transaction([
+    // The lock imports take (lib/services/import-service.ts). An import that
+    // committed between two of these statements would leave its records behind.
+    prisma.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
     // The eleven record tables. FoodItem cascades from Meal.
     prisma.glucoseReading.deleteMany({ where }),
     prisma.meal.deleteMany({ where }),
@@ -278,6 +354,9 @@ export async function deleteAllHealthData(userId: string) {
     // readings ("your post-dinner readings run higher..."). Nothing writes the
     // table today, which is exactly when a gap like this gets missed.
     prisma.insight.deleteMany({ where }),
+    // An experiment holds what the person set out to test, which days they
+    // kept to it, and the measured glucose change on each. Its days cascade.
+    prisma.experiment.deleteMany({ where }),
     // A Device row names the meter or CGM the person uses (label, vendor,
     // model), which itself says something about their condition and treatment.
     // Readings and batches point at it with ON DELETE SET NULL, and both are
@@ -299,6 +378,7 @@ export async function deleteAllHealthData(userId: string) {
     conversations: conversations.count,
     importBatches: importBatches.count,
     insights: insights.count,
+    experiments: experiments.count,
     devices: devices.count,
   };
 }

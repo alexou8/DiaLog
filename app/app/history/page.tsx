@@ -387,7 +387,6 @@ async function loadPage(args: {
       };
     }
     case 'bloodPressure': {
-      // No import batch relation on this model: provenance comes from `source`.
       const after = await afterCursor(
         (args) => prisma.bloodPressureMeasurement.findFirst(args),
         userId,
@@ -395,7 +394,14 @@ async function loadPage(args: {
       );
       const found = await prisma.bloodPressureMeasurement.findMany({
         ...paging(after),
-        select: { id: true, takenAt: true, systolic: true, diastolic: true, source: true },
+        select: {
+          id: true,
+          takenAt: true,
+          systolic: true,
+          diastolic: true,
+          source: true,
+          importBatch: batch,
+        },
       });
       const { page, nextCursor } = splitPage(found);
       return {
@@ -405,7 +411,7 @@ async function loadPage(args: {
           noun: 'blood pressure reading',
           detail: `${b.systolic}/${b.diastolic} mmHg`,
           when: b.takenAt,
-          provenance: provenanceFrom(b.source),
+          provenance: provenanceFrom(b.source, b.importBatch),
         })),
         nextCursor,
       };

@@ -29,8 +29,12 @@ export interface ActionState {
 }
 
 /** Very light guard against accidental hammering; these are low-frequency actions. */
-function guard(userId: string, key: string): ActionState | null {
-  const limit = rateLimit(`${key}:${userId}`, RATE_LIMITS.write.limit, RATE_LIMITS.write.windowMs);
+async function guard(userId: string, key: string): Promise<ActionState | null> {
+  const limit = await rateLimit(
+    `${key}:${userId}`,
+    RATE_LIMITS.write.limit,
+    RATE_LIMITS.write.windowMs,
+  );
   return limit.ok ? null : { ok: false, message: 'Please wait a moment and try again.' };
 }
 
@@ -41,7 +45,7 @@ export async function updatePreferencesAction(
   formData: FormData,
 ): Promise<ActionState> {
   const user = await requireUser();
-  const limited = guard(user.id, 'prefs');
+  const limited = await guard(user.id, 'prefs');
   if (limited) return limited;
 
   const parsed = preferencesSchema.safeParse(Object.fromEntries(formData));
@@ -186,7 +190,7 @@ export async function deleteAllRecordsAction(
   // The demo's records are what every visitor comes to look at; one visitor
   // must not be able to wipe them for everyone (see lib/auth/demo.ts).
   if (isDemoEmail(user.email)) return { ok: false, message: DEMO_READ_ONLY_MESSAGE };
-  const limited = guard(user.id, 'deleteall');
+  const limited = await guard(user.id, 'deleteall');
   if (limited) return limited;
 
   const failure = await checkDestructiveConfirmation(user, formData);
@@ -215,7 +219,7 @@ export async function deleteAccountAction(
 ): Promise<ActionState> {
   const user = await requireUser();
   if (isDemoEmail(user.email)) return { ok: false, message: DEMO_READ_ONLY_MESSAGE };
-  const limited = guard(user.id, 'deleteaccount');
+  const limited = await guard(user.id, 'deleteaccount');
   if (limited) return limited;
 
   const failure = await checkDestructiveConfirmation(user, formData);

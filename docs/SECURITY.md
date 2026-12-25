@@ -170,7 +170,8 @@ provider. Besides refusing the grant, `lib/actions/assistant.ts` treats the
 demo as never consenting, even if its row carries a consent timestamp from
 before the lock. Withdrawing consent stays possible.
 
-Deliberately still allowed: deleting single records and undoing an import.
+Deliberately still allowed: deleting single records, undoing an import, and
+starting, ending or deleting a personal experiment.
 They are part of trying the app, and the scheduled re-seed restores the data.
 
 Not covered here (other workstreams): the demo can still run imports and AI
@@ -220,7 +221,7 @@ There is no row-level security at the Postgres level; authorization is enforced 
 - `app/api/export/route.ts`'s own comment states the property directly: "There is no userId query parameter — the account is always the one attached to the session cookie, so this endpoint can never be pointed at someone else's data by editing the URL."
 - `lib/services/export-service.ts`'s header comment: "Every query here is scoped by `userId` — there is no code path in this file that can read another account's data."
 - Deletes/undo (`undoImport()` in `lib/services/import-service.ts`) look the target row up scoped by `userId` first (`findFirst({ where: { id, userId } })`) before deleting, so a batch id from another account simply matches nothing.
-- Pagination cursors are client-supplied ids too. `pageGlucose()` used Prisma's `cursor: { id }`, which resolves the cursor row by id alone — outside the `userId` filter — so another account's reading id positioned this user's History page at that reading's timestamp (an ordering oracle). It now looks the cursor up with `findFirst({ where: { id, userId } })` and builds the keyset condition itself; an unknown or foreign cursor restarts from the first page. **Known remaining instance:** the non-glucose History tabs in `app/app/history/page.tsx` still pass `cursor: { id }` directly to Prisma (outside this change's scope); the same fix applies there.
+- Pagination cursors are client-supplied ids too. `pageGlucose()` used Prisma's `cursor: { id }`, which resolves the cursor row by id alone — outside the `userId` filter — so another account's reading id positioned this user's History page at that reading's timestamp (an ordering oracle). It now looks the cursor up with `findFirst({ where: { id, userId } })` and builds the keyset condition itself; an unknown or foreign cursor restarts from the first page. The other History tabs do the same through `afterCursor()` in `app/app/history/page.tsx`.
 - `deleteOwnedRecord()` deletes with `deleteMany({ where: { id, userId } })` for every type in `DELETABLE_RECORD_TYPES`, which now includes hydration and symptom entries (previously creatable but not individually deletable). The Server Action that calls it still narrows with `isRecordType()` until it switches to `isDeletableRecordType()`.
 - This scoping is exercised by `tests/integration/db-health-records.test.ts` against a real Postgres instance, not just asserted in comments.
 
@@ -232,7 +233,9 @@ over: the eleven record tables (FoodItem cascades from Meal), `AIConversation`
 (→ `AIMessage`), `ImportBatch` (→ `ImportIssue.rawRow`), **`Insight`** (its
 summary, detail and evidence are statements about the user's readings; nothing
 writes it today, which is exactly when such a gap is missed) and **`Device`**
-(label, vendor and model say which meter or CGM the person uses). The function
+(label, vendor and model say which meter or CGM the person uses) and
+**`Experiment`** (→ `ExperimentDay`: the plan, the schedule and the stored
+result). The function
 lives outside the `'use server'` file deliberately: every exported async
 function of such a module is a client-callable endpoint, and a `(userId) => …`
 export there would let any client erase any account.
@@ -263,11 +266,13 @@ Every external input — form submissions, the export API's query params, import
 - Uploads arrive through a Server Action, whose request body Next caps at 1 MB by default — so files between 1 MB and the import ceiling used to fail with a bare framework error. `next.config.ts` sets `experimental.serverActions.bodySizeLimit: '21mb'` — 1 MB above the ceiling because the multipart envelope counts towards the limit (a literal, not an import, so the config stays free of app code; change both together). This limit applies to every Server Action, not only imports. One caveat it cannot fix: a hosting platform's own request-body cap wins if lower (**inference from Vercel's published limits, not tested here:** Vercel Functions document 4.5 MB).
 - Format detection and parsing (`parseFile()`) is defensive: unparseable files throw a caught, user-facing error rather than propagating a parser exception.
 - **Two-stage commit**: `prepareImport()` parses and reports but writes nothing; `commitImport()` only runs after the user has seen a preview of what will happen. Nothing is corrected or silently altered — a row that can't be trusted becomes a visible `ImportIssue`, never a guessed value.
-- Import writes are wrapped in `prisma.$transaction([...])` with `skipDuplicates: true` as a second, belt-and-braces dedupe layer beyond the pre-write dedupe-key check.
+- Import writes happen in one transaction with `skipDuplicates: true` as a second, belt-and-braces dedupe layer beyond the pre-write dedupe-key check.
 
-## Rate limiting — and its real limitation
+## Rate limiting
 
-`lib/auth/rate-limit.ts` implements fixed-window rate limiting with an **in-memory `Map`**:
+`lib/auth/rate-limit.ts` implements fixed-window rate limiting, counted in the
+Postgres table `RateLimitBucket` (`lib/auth/rate-limit-store.ts`), so every
+server instance spends the same budget:
 
 | Budget                | Limit / window | Keyed by                                           |
 | --------------------- | -------------- | -------------------------------------------------- |
@@ -290,7 +295,7 @@ accounts; it did nothing about many clients (or one rotating addresses) trying
 one account. `signInAction` now also spends an account bucket keyed by an HMAC
 of the lowercased, trimmed email — applied before the user lookup and
 identically for unknown addresses, so the limiter is not itself an
-account-existence oracle, and the bucket map never holds a raw address. Both
+account-existence oracle, and no raw address is stored. Both
 budgets produce the same message. The account budget is deliberately looser
 than the IP one because anyone can spend it on a victim's behalf: a deliberate
 lockout lasts at most 15 minutes and leaves recovery and Google sign-in
@@ -299,7 +304,31 @@ working. Password-reset _requests_ already had a per-account bucket
 per-IP budget is enough there. `tests/unit/auth/rate-limit.test.ts` drives the
 real `signInAction` across many IPs.
 
-**Honest limitation, stated in the module's own header comment**: the store is an in-memory `Map` per server instance. On Vercel (or any multi-instance/multi-region deployment), each serverless instance has its own independent `Map` — a client hitting different instances gets a fresh limit on each, so the effective limit is `per-instance limit × number of warm instances`, not the configured number. The interface (`rateLimit(key, limit, windowMs)`) is deliberately narrow so it can be swapped for a shared store (Redis / Vercel KV) without touching any call site — but that swap has not been made in this codebase (a Postgres-backed limiter — a table keyed by `(key, window)` with `INSERT … ON CONFLICT DO UPDATE … RETURNING count` — is the deferred plan). Treat the current limiter as a courtesy backstop against accidental abuse, not a hard guarantee under real distributed load. The per-account sign-in bucket has the same limitation: a distributed guesser spread across N warm instances gets up to N × 20 guesses per account per 15 minutes.
+**How it is counted.** Each attempt is one `INSERT … ON CONFLICT DO UPDATE …
+RETURNING`, so simultaneous attempts are put in order by the row lock and each
+gets its own number. Windows run on the database clock.
+`tests/integration/rate-limit.test.ts` runs two copies of the limiter, each with
+its own database client: 40 attempts at once across both let exactly 10 through
+a budget of 10.
+
+**What is stored.** The key is an HMAC-SHA-256 of the budget's name and the
+address, email or user id, keyed with `AUTH_SECRET`; a plain hash of an IPv4
+address could be reversed by trying them all. A row holds that, a count and an
+expiry, and no link to a user. Expired rows are deleted by ordinary traffic, at
+most once a minute per instance, so the last ones stay until someone next uses
+the site. Rotating `AUTH_SECRET` starts every budget afresh.
+
+**If the store cannot be reached, the attempt is refused.** Letting attempts
+through would remove the only brake on password guessing exactly when someone
+might be causing the outage. Refusing costs little, because every limited action
+needs the same database to finish. The same applies to a deployment whose
+migration has not run: sign-in fails until `RateLimitBucket` exists.
+
+**What it still does not do.** A fixed window allows up to twice the budget
+across the moment one window ends and the next begins. There is no detection or
+alerting, and a guesser with many addresses is held only by the per-account
+budget. Each limited request costs one extra database write, so this is not
+protection against a flood; that belongs in front of the application.
 
 ## CSP and security headers (`next.config.ts`)
 
@@ -322,7 +351,7 @@ Additionally, every route under `/app/*` gets `X-Robots-Tag: noindex, nofollow, 
 
 `app/api/export/route.ts` and `lib/services/export-service.ts`:
 
-- **Complete, never silently truncated.** Exports used to stop at 20,000 rows per record type — about ten weeks of CGM readings at one per five minutes — so "download all my data" returned a fraction of a long history. Records are now read in keyset pages of `EXPORT_PAGE_SIZE` (2,000) ordered by `(takenAt, id)` and streamed to the client as they arrive, so memory stays at one page and there is no ceiling. If a page fails mid-way the response stream is errored and the download fails visibly, rather than ending early with a valid-looking file; only a fixed line is logged, never the error (which could carry query arguments). The export is not a point-in-time snapshot: a record written during an export may or may not be included. JSON `schemaVersion` is now 2 (`rowLimit: null`; `meta.*.truncated` always `false`). The old `EXPORT_ROW_LIMIT` constant has been removed and the Settings copy no longer mentions a cap.
+- **Complete, never silently truncated.** Exports used to stop at 20,000 rows per record type — about ten weeks of CGM readings at one per five minutes — so "download all my data" returned a fraction of a long history. Records are now read in keyset pages of `EXPORT_PAGE_SIZE` (2,000) ordered by `(takenAt, id)` and streamed to the client as they arrive, so memory stays at one page and there is no ceiling. If a page fails mid-way the response stream is errored and the download fails visibly, rather than ending early with a valid-looking file; only a fixed line is logged, never the error (which could carry query arguments). The export is not a point-in-time snapshot: a record written during an export may or may not be included. JSON `schemaVersion` is now 3: version 2 removed the limit (`rowLimit: null`; `meta.*.truncated` always `false`), and version 3 added personal experiments. The old `EXPORT_ROW_LIMIT` constant has been removed and the Settings copy no longer mentions a cap.
 - **CSV formula injection is neutralised.** A text cell starting with `=`, `+`, `-`, `@`, tab or CR — a note or meal description, often carried in from a third-party import — runs as a formula when the CSV is opened in Excel, Sheets or LibreOffice. Such cells are prefixed with `'`. Only text columns are treated; numeric columns are written as numbers, so a negative value is not turned into text. The JSON export is left byte-for-byte, since it is not a spreadsheet format.
 - Tests: `tests/integration/export-complete.test.ts` (many page boundaries with ties on `takenAt`, one real page boundary at the production page size, neutralisation per column), `tests/unit/domain/validation-export-csv.test.ts`.
 
@@ -337,14 +366,15 @@ Additionally, every route under `/app/*` gets `X-Robots-Tag: noindex, nofollow, 
 
 Covered fully in [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md); the security-relevant summary:
 
-1. The AI layer only ever receives an `EvidenceBundle` (aggregates + graded findings), never raw records — enforced both structurally (no import of `lib/analytics` types into `lib/ai`) and at runtime (`assertNoRawRecords()` in `lib/ai/pipeline.ts`, which throws if a raw-record-shaped value is detected).
-2. `AI_PROVIDER` defaults to `local`, which makes zero network calls — health data leaves the deployment only if an operator explicitly configures `anthropic` or `openai` with an API key.
-3. Even then, `redactForProvider()` (`lib/ai/redact.ts`) strips anything free-text-shaped from the bundle before it reaches an external provider, unless the user has explicitly set `Profile.externalAiConsentAt` — i.e. per-user, opt-in consent gates sending anything beyond aggregate numbers to a third party.
+1. Of the stored record, the AI layer only ever receives an `EvidenceBundle` (aggregates + graded findings), never raw records — enforced both structurally (no import of `lib/analytics` types into `lib/ai`) and at runtime (`assertNoRawRecords()` in `lib/ai/pipeline.ts`, which throws if a raw-record-shaped value is detected). An external provider gets a smaller bundle built from an allowlist by `toExternalBundle()` (`lib/ai/external-bundle.ts`): every glucose number carries the count of distinct records behind it, needs at least 5, and is sent only if it cannot be combined with the others to isolate fewer. It lowers the chance that an aggregate gives away one record; it is not a formal anonymity guarantee.
+2. `AI_PROVIDER` defaults to `local`, which makes zero network calls — health data can leave the deployment only if an operator explicitly configures `anthropic` or `openai` with an API key.
+3. Even then, nothing is sent for a user who has not set `Profile.externalAiConsentAt`: the gate in `lib/ai/provider.ts`, applied inside every pipeline entry point, substitutes the local provider. The gate covers the bundle as well as the text.
+4. **With consent, what the user types is sent word for word**: assistant questions and quick-log text. DiaLog does not scan that text for health details, so anything the user writes in it, including a reading or a dose, reaches the provider. The consent control in Settings says so. `redactForProvider()` (`lib/ai/redact.ts`) covers bundle fields only and is defence in depth behind the gate.
 
 ## If you are deploying this for real
 
 - [ ] Generate a fresh, high-entropy `AUTH_SECRET` per environment (never reuse the value from `.env.example` or a dev `.env`) — see the Quick Start section of the README for the generation command.
-- [ ] Put a shared rate-limit store (Redis, Vercel KV, or equivalent) behind `lib/auth/rate-limit.ts`'s interface before relying on rate limits under real multi-instance/multi-region load — the current in-memory limiter is per-instance only.
+- [ ] Put flood protection (your host's firewall or a CDN) in front of the app. The rate limits are shared by every instance, but each check is a database write.
 - [ ] Decide whether to seed the public demo account at all. Its credentials and deletion are locked (see "The shared demo account"), but it remains a no-signup way into imports and the assistant.
 - [ ] Check your host's request-body limit against the 20 MB import ceiling; a lower platform cap (inference: 4.5 MB on Vercel Functions) silently wins.
 - [ ] Decide and document your `AI_PROVIDER` posture: `local` if you want a hard guarantee that health data never leaves your infrastructure; otherwise confirm your organisation's data-processing agreement with Anthropic/OpenAI covers the health data your users will consent to send.

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import { resolveE2eDatabase } from './tests/e2e/global-setup';
+import { APP_PORT, APP_URL, FAKE_GOOGLE_PORT, MAIL_PORT } from './tests/e2e/ports';
 
 /**
  * Point the server, global setup and every worker at the disposable e2e
@@ -42,7 +43,7 @@ const chromiumPath = resolveChromium();
  * Playwright configuration for DiaLog's end-to-end and accessibility suite.
  *
  * The app is built and started on port 3100 (port 3000 is occupied by
- * something else in this environment). `reuseExistingServer: false` so every
+ * something else in this environment; see tests/e2e/ports.ts to move it). `reuseExistingServer: false` so every
  * run starts from a known-good server, and the timeout is generous because
  * `next build` runs first.
  */
@@ -71,7 +72,7 @@ export default defineConfig({
   },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://localhost:3100',
+    baseURL: APP_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off',
@@ -90,7 +91,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [/keyboard-and-mobile\.spec\.ts/, /.*\.setup\.ts/],
+      testIgnore: [/keyboard-and-mobile\.spec\.ts/, /webkit-smoke\.spec\.ts/, /.*\.setup\.ts/],
       dependencies: ['setup'],
     },
     {
@@ -103,13 +104,20 @@ export default defineConfig({
       testMatch: /keyboard-and-mobile\.spec\.ts/,
       dependencies: ['setup'],
     },
+    {
+      // Safari's engine, for the demo, keyboard use and adding a reading only.
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'], launchOptions: {} },
+      testMatch: /webkit-smoke\.spec\.ts/,
+      dependencies: ['setup'],
+    },
   ],
   webServer: [
     {
       // The stand-in Google (tests/e2e/fake-google.ts). Started first so the
       // app's OIDC endpoint override has something to talk to.
       command: 'npx tsx tests/e2e/fake-google.ts',
-      url: 'http://127.0.0.1:3210/certs',
+      url: `http://127.0.0.1:${FAKE_GOOGLE_PORT}/certs`,
       reuseExistingServer: false,
       timeout: 60_000,
       stdout: 'pipe',
@@ -122,9 +130,9 @@ export default defineConfig({
       // `next start`. Local runs (and any environment without a prebuilt
       // `.next`) still build first so the suite works standalone.
       command: process.env.PLAYWRIGHT_SKIP_BUILD
-        ? 'npx next start -p 3100'
-        : 'npm run build && npx next start -p 3100',
-      url: 'http://localhost:3100',
+        ? `npx next start -p ${APP_PORT}`
+        : `npm run build && npx next start -p ${APP_PORT}`,
+      url: APP_URL,
       reuseExistingServer: false,
       timeout: 300_000,
       stdout: 'pipe',
@@ -134,14 +142,14 @@ export default defineConfig({
         // stand-in issuer. Loopback only — see lib/auth/oauth/google.ts.
         GOOGLE_CLIENT_ID: 'e2e-client-id',
         GOOGLE_CLIENT_SECRET: 'e2e-client-secret',
-        GOOGLE_OIDC_TEST_ISSUER: 'http://127.0.0.1:3210',
-        NEXT_PUBLIC_APP_URL: 'http://localhost:3100',
+        GOOGLE_OIDC_TEST_ISSUER: `http://127.0.0.1:${FAKE_GOOGLE_PORT}`,
+        NEXT_PUBLIC_APP_URL: APP_URL,
         // Recovery mail is captured in the spec process by a loopback receiver.
         // This exercises the HTTP transport's own code path rather than the
         // console provider, but the receiver is a local stub — no real mail
         // provider has ever been exercised by this suite.
         EMAIL_PROVIDER: 'http',
-        EMAIL_HTTP_URL: 'http://127.0.0.1:3211/mail',
+        EMAIL_HTTP_URL: `http://127.0.0.1:${MAIL_PORT}/mail`,
         EMAIL_HTTP_TOKEN: 'e2e-mail-relay-key',
         EMAIL_FROM: 'recovery@dialog.test',
       },

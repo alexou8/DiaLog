@@ -109,6 +109,8 @@ export default async function globalSetup(): Promise<void> {
   try {
     await prisma.user.deleteMany({});
     await prisma.auditEvent.deleteMany({});
+    // Budgets outlive the server now, and the suite spends all five sign-ups.
+    await prisma.rateLimitBucket.deleteMany({});
   } finally {
     await prisma.$disconnect();
   }

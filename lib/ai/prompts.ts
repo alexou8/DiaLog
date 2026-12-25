@@ -5,7 +5,11 @@
  * the data literally shows, (2) statistical association, (3) general
  * educational context, and (4) things to raise with a clinician.
  */
+import type { ExternalBundle } from './external-bundle';
 import type { EvidenceBundle } from './types';
+
+/** What a prompt can be built on: the whole bundle, or the part an external provider may see. */
+export type PromptEvidence = EvidenceBundle | ExternalBundle;
 
 export type DetailLevel = 'simple' | 'standard' | 'detailed';
 
@@ -72,7 +76,7 @@ const EVIDENCE_MARKER_END = '<<END_EVIDENCE_BUNDLE_JSON>>';
  * back out, since it has no separate "context" channel — this keeps the
  * `AIProvider.complete()` interface identical for every provider.
  */
-function embedBundle(bundle: EvidenceBundle): string {
+function embedBundle(bundle: PromptEvidence): string {
   return `${EVIDENCE_MARKER_START}\n${JSON.stringify(neutralTrendLabels(bundle))}\n${EVIDENCE_MARKER_END}`;
 }
 
@@ -86,7 +90,7 @@ function embedBundle(bundle: EvidenceBundle): string {
  */
 const NEUTRAL_TREND_LABELS = new Map<string, string>([['improving', 'falling']]);
 
-function neutralTrendLabels(bundle: EvidenceBundle): EvidenceBundle {
+function neutralTrendLabels(bundle: PromptEvidence): object {
   const summary = { ...bundle.summary };
   for (const [key, value] of Object.entries(summary)) {
     const neutral = typeof value === 'string' ? NEUTRAL_TREND_LABELS.get(value) : undefined;
@@ -96,7 +100,7 @@ function neutralTrendLabels(bundle: EvidenceBundle): EvidenceBundle {
 }
 
 export function buildAnswerQuestionSystemPrompt(
-  bundle: EvidenceBundle,
+  bundle: PromptEvidence,
   detailLevel: DetailLevel,
 ): string {
   return [
@@ -129,7 +133,7 @@ export function buildMealParseSystemPrompt(): string {
 }
 
 export function buildWeeklyNarrativeSystemPrompt(
-  bundle: EvidenceBundle,
+  bundle: PromptEvidence,
   detailLevel: DetailLevel,
 ): string {
   return [

@@ -7,7 +7,7 @@ import { audit } from './audit';
 import { isDemoEmail } from './demo';
 import { isSessionSecretConfigured } from './session';
 import { keyedRecoveryEmailHash } from './password-reset-email-key';
-import { RATE_LIMITS, pruneRateLimits, rateLimit } from './rate-limit';
+import { RATE_LIMITS, rateLimit } from './rate-limit';
 import {
   createResetToken,
   resetTokenHash,
@@ -45,8 +45,7 @@ export async function requestPasswordReset(input: unknown, ip: string): Promise<
     await audit({ action: 'auth.password_reset_failed' });
     return { ok: false, message: RECOVERY_UNAVAILABLE };
   }
-  pruneRateLimits();
-  const ipLimit = rateLimit(
+  const ipLimit = await rateLimit(
     `pwreset-ip:${ip}`,
     RATE_LIMITS.passwordResetIp.limit,
     RATE_LIMITS.passwordResetIp.windowMs,
@@ -63,7 +62,7 @@ export async function requestPasswordReset(input: unknown, ip: string): Promise<
       errors: fieldErrors(parsed.error),
     };
 
-  const emailLimit = rateLimit(
+  const emailLimit = await rateLimit(
     `pwreset-email:${keyedRecoveryEmailHash(parsed.data.email)}`,
     RATE_LIMITS.passwordResetEmail.limit,
     RATE_LIMITS.passwordResetEmail.windowMs,

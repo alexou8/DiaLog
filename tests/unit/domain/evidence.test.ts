@@ -4,7 +4,11 @@
  * or a p=0.9 difference, could be labelled a "Consistent pattern".
  */
 import { describe, expect, it } from 'vitest';
-import { gradeComparisonEvidence, gradeEvidence } from '@/lib/domain/evidence';
+import {
+  explainComparisonGrade,
+  gradeComparisonEvidence,
+  gradeEvidence,
+} from '@/lib/domain/evidence';
 
 describe('gradeComparisonEvidence', () => {
   it('grades a balanced, clear difference by its sample size', () => {
@@ -37,5 +41,23 @@ describe('gradeComparisonEvidence', () => {
     expect(
       gradeComparisonEvidence({ nA: 25, nB: 25, pValue: 0.01, effectSize: 0.1 }, 'comparison'),
     ).toBe('EARLY');
+  });
+});
+
+describe('explainComparisonGrade', () => {
+  it('reports the graded count and leaves cappedBy empty when size decided it', () => {
+    expect(
+      explainComparisonGrade({ nA: 38, nB: 6, pValue: 0.9, effectSize: 0 }, 'comparison'),
+    ).toEqual({ level: 'EARLY', gradedSampleSize: 12, levelBySize: 'EARLY', cappedBy: null });
+  });
+
+  it('says whether noise or a negligible effect held the grade back', () => {
+    const base = { nA: 25, nB: 25 };
+    expect(explainComparisonGrade({ ...base, pValue: 0.9, effectSize: 0.5 }, 'comparison')).toEqual(
+      { level: 'EARLY', gradedSampleSize: 50, levelBySize: 'CONSISTENT', cappedBy: 'noise' },
+    );
+    expect(
+      explainComparisonGrade({ ...base, pValue: 0.01, effectSize: 0.1 }, 'comparison').cappedBy,
+    ).toBe('negligible');
   });
 });

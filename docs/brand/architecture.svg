@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="756" viewBox="0 0 1200 756" role="img" aria-labelledby="at ad" font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif">
   <title id="at">DiaLog architecture</title>
-  <desc id="ad">Request flow from the Next.js routes through Server Actions and route handlers, into services, then the pure domain, import and analytics modules, then Prisma and PostgreSQL. Analytics output crosses a privacy boundary into an evidence bundle before the AI layer, so no raw health record ever reaches an AI provider.</desc>
+  <desc id="ad">Request flow from the Next.js routes through Server Actions and route handlers, into services, then the pure domain, import and analytics modules, then Prisma and PostgreSQL. Analytics output crosses a privacy boundary into an evidence bundle before the AI layer, so no stored health record reaches an AI provider. Questions and quick-log text the user types are sent to an external provider word for word, only with consent.</desc>
 
   <rect width="1200" height="756" fill="#FBFAF6"/>
 
@@ -49,18 +49,18 @@
     <text x="76" y="470">lib/domain/ — units (mg/dL ↔ mmol/L) · thresholds · evidence grading · dedupe</text>
     <text x="76" y="494">lib/analytics/ — engine.ts → glucose · associations · stats · ml/ → AnalyticsResult</text>
     <text x="76" y="588">Every query owner-scoped: where { id, userId }, never where { id } alone</text>
-    <text x="816" y="588">prompts · Zod schemas · guardrails.ts · redact.ts</text>
+    <text x="816" y="588">Also gets text you type, word for word</text>
   </g>
 
   <g font-size="17" font-weight="600" fill="#172126">
     <text x="76" y="674">PostgreSQL — glucose in mg/dL, mass in kg, volume in mL, duration in minutes</text>
     <text x="816" y="664" font-size="15">local — default, no network</text>
-    <text x="816" y="686" font-size="15">anthropic · openai — opt-in only</text>
+    <text x="816" y="686" font-size="15">anthropic · openai — with consent only</text>
   </g>
 
   <rect x="796" y="388" width="348" height="114" rx="10" fill="#E8F2F3" stroke="#155E69" stroke-width="2" stroke-dasharray="7 5"/>
   <text x="816" y="418" font-size="19" font-weight="700" fill="#155E69">Privacy boundary</text>
   <text x="816" y="446" font-size="16" fill="#155E69">AnalyticsResult / EvidenceBundle:</text>
   <text x="816" y="468" font-size="16" fill="#155E69">pre-aggregated and evidence-graded.</text>
-  <text x="816" y="490" font-size="16" font-weight="600" fill="#155E69">No raw health record crosses it.</text>
+  <text x="816" y="490" font-size="16" font-weight="600" fill="#155E69">No stored health record crosses it.</text>
 </svg>

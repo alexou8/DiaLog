@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="ogt ogd">
   <title id="ogt">DiaLog</title>
-  <desc id="ogd">DiaLog: your glucose data, finally in plain language. Evidence-graded patterns from your own readings.</desc>
+  <desc id="ogd">DiaLog: does this habit work for me, and how sure can I be? Small randomised experiments on your own glucose readings.</desc>
 
   <!-- Warm paper canvas, matching the canvas token. Deliberately not clinical
        white: the whole product avoids reading as a hospital chart. -->
@@ -17,10 +17,10 @@
     <tspan fill="#172126">Dia</tspan><tspan fill="#155E69">Log</tspan>
   </text>
 
-  <text x="72" y="272" font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="60" font-weight="700" letter-spacing="-2" fill="#172126">Your glucose data,</text>
-  <text x="72" y="346" font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="60" font-weight="700" letter-spacing="-2" fill="#172126">finally in plain language.</text>
+  <text x="72" y="272" font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="60" font-weight="700" letter-spacing="-2" fill="#172126">Does this habit work for me,</text>
+  <text x="72" y="346" font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="60" font-weight="700" letter-spacing="-2" fill="#172126">and how sure can I be?</text>
 
-  <text x="72" y="404" font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="26" fill="#5B6169">Evidence-graded patterns from your own readings. Never a diagnosis, never a dose.</text>
+  <text x="72" y="404" font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="26" fill="#5B6169">Small randomised experiments on your own glucose. Never a diagnosis, never a dose.</text>
 
   <rect x="0" y="454" width="1200" height="176" fill="#F5F3ED"/>
   <rect x="0" y="454" width="1200" height="1" fill="#E3DFD6"/>
@@ -28,17 +28,17 @@
   <!-- Proof points, set as plain text with a brand bullet rather than pills:
        the type is doing the work and a row of boxes would read as chrome. -->
   <g font-family="Inter, 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="23" fill="#155E69">
-    <circle cx="80" cy="535" r="5" fill="#155E69"/><text x="98" y="543">Evidence-graded</text>
+    <circle cx="80" cy="535" r="5" fill="#155E69"/><text x="98" y="543">Randomised days</text>
     <circle cx="316" cy="535" r="5" fill="#155E69"/><text x="334" y="543">WCAG 2.2 AA</text>
     <circle cx="522" cy="535" r="5" fill="#155E69"/><text x="540" y="543">Local-first assistant</text>
   </g>
 
-  <!-- A glucose trace with its in-range band: the one piece of product
-       imagery, drawn rather than screenshotted so it can never go stale. -->
+  <!-- A difference with its range of doubt, read against zero (solid) and the
+       size the plan looks for (dashed). Drawn as the idea: no numbers. -->
   <g transform="translate(800 486)">
-    <rect x="0" y="28" width="328" height="42" rx="6" fill="#E8F2F3"/>
-    <path d="M0 74 L41 58 L82 66 L123 40 L164 48 L205 22 L246 36 L287 28 L328 44"
-          fill="none" stroke="#155E69" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="328" cy="44" r="6.5" fill="#155E69"/>
+    <line x1="284" y1="0" x2="284" y2="92" stroke="#5B6169" stroke-width="2.5"/>
+    <line x1="190" y1="0" x2="190" y2="92" stroke="#5B6169" stroke-width="2.5" stroke-dasharray="7 6"/>
+    <rect x="30" y="38" width="216" height="16" rx="8" fill="#E8F2F3" stroke="#155E69" stroke-width="2.5"/>
+    <rect x="125" y="33" width="26" height="26" fill="#155E69" transform="rotate(45 138 46)"/>
   </g>
 </svg>

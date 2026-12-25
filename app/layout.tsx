@@ -18,11 +18,11 @@ function resolveAppUrl(): string {
 export const metadata: Metadata = {
   metadataBase: new URL(resolveAppUrl()),
   title: {
-    default: 'DiaLog: understand your glucose data',
+    default: 'DiaLog: does this habit work for me?',
     template: '%s · DiaLog',
   },
   description:
-    'DiaLog brings your glucose readings, meals, activity and sleep together and explains, in plain language, what your own data shows.',
+    'DiaLog tests everyday habits on your own glucose readings, and says in plain language what changed and how sure you can be.',
   applicationName: 'DiaLog',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'DiaLog', statusBarStyle: 'default' },
@@ -40,8 +40,8 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     siteName: 'DiaLog',
-    title: 'DiaLog: understand your glucose data',
-    description: 'Calm, accessible tracking for glucose and the everyday things that affect it.',
+    title: 'DiaLog: does this habit work for me, and how sure can I be?',
+    description: 'Small randomised experiments on your own glucose readings, in plain language.',
   },
 };
 

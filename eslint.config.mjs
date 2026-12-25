@@ -9,8 +9,8 @@ const config = [
   // `next/core-web-vitals` already registers eslint-plugin-jsx-a11y but turns on
   // only seven of its rules, all as warnings (alt-text, aria-props,
   // aria-proptypes, aria-unsupported-elements, role-has-required-aria-props,
-  // role-supports-aria-props). DiaLog is accessibility-first and axe covers a
-  // fixed list of routes, so the plugin's full `strict` preset is layered on
+  // role-supports-aria-props). DiaLog is accessibility-first and axe sees
+  // each page only as it first renders, so the plugin's full `strict` preset is layered on
   // top: label association, interactive-element focus, redundant roles, and so on.
   ...compat.extends('next/core-web-vitals', 'next/typescript', 'plugin:jsx-a11y/strict'),
   {

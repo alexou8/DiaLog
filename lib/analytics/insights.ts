@@ -9,6 +9,7 @@ import type { EvidenceLevel, Finding } from '@/lib/domain/evidence';
 import { gradeEvidence } from '@/lib/domain/evidence';
 import { formatDelta, formatLevel } from './format';
 import type { AnalyticsResult } from './engine';
+import { describeDirection } from './ml/importance';
 
 export type InsightSource = 'STATISTICAL' | 'ML' | 'REFERENCE';
 
@@ -74,17 +75,20 @@ function trendToInsight(result: AnalyticsResult): InsightCard | null {
   };
 
   const weeklyChange = trend.slopeMgdlPerDay !== null ? trend.slopeMgdlPerDay * 7 : null;
+  // The direction is already in the sentence ("trending down, by about ..."),
+  // so the amount carries none: it used to read "trending down, by about
+  // 0.1 mmol/L per week lower".
   const changeText =
     weeklyChange !== null
-      ? `about ${formatDelta(weeklyChange, result.displayUnit)} per week ${weeklyChange > 0 ? 'higher' : 'lower'}`
-      : 'a change';
+      ? `, by about ${formatDelta(weeklyChange, result.displayUnit)} per week`
+      : '';
 
   const summary =
     trend.classification === 'stable'
       ? `Your average glucose over this period has stayed fairly steady, without a clear upward or downward trend.`
       : trend.classification === 'more-variable'
         ? `Your day-to-day glucose swings have been trending wider over this period.`
-        : `Your average daily glucose has been trending ${trend.classification === 'falling' ? 'down' : 'up'}, by ${changeText} over the period.`;
+        : `Your average daily glucose has been trending ${trend.classification === 'falling' ? 'down' : 'up'}${changeText} over the period.`;
 
   return {
     kind: 'trend',
@@ -165,20 +169,26 @@ function featureImportanceToInsight(result: AnalyticsResult): InsightCard | null
   const fi = result.featureImportance;
   if (!fi || fi.coefficients.length === 0) return null;
   const top = fi.coefficients.slice(0, 3);
-  const summary = `In your own logs, ${top.map((c) => c.label).join(', ')} move together with your post-meal glucose the most, out of the factors you've logged.`;
+  const listed = top
+    .map((c) => `${c.label} (${describeDirection(fi.outcome, c.standardizedCoefficient)})`)
+    .join(', ');
+  const summary = `Out of the factors you've logged, these went with how your glucose moved around meals: ${listed}. The pattern also held on later days it had not been fitted to.`;
   return {
     kind: 'feature-importance',
     title: 'What moves with your post-meal glucose',
     summary,
-    detail: `${fi.warning} Based on ${fi.sampleSize} post-meal readings with enough logged context.`,
-    evidenceLevel: gradeEvidence(fi.sampleSize, 'model'),
+    detail: `${fi.warning} Based on ${fi.sampleSize} meals across ${fi.distinctDays} separate days, one value per meal.`,
+    evidenceLevel: fi.evidenceLevel,
     sampleSize: fi.sampleSize,
     source: 'ML',
     evidence: {
       coefficients: fi.coefficients,
       featuresUsed: fi.featuresUsed,
       featuresDropped: fi.featuresDropped,
-      r2: fi.r2,
+      outcome: fi.outcome,
+      distinctDays: fi.distinctDays,
+      heldOutSkill: fi.heldOutSkill,
+      heldOutMeals: fi.heldOutMeals,
       ridgeLambda: fi.ridgeLambda,
     },
     ...periodStrings(result),
@@ -191,7 +201,7 @@ function dataQualityToInsight(result: AnalyticsResult): InsightCard | null {
   return {
     kind: 'data-quality',
     title: 'Some patterns need more data',
-    summary: `We looked, but ${dataQuality.skippedAnalyses.length} analys${dataQuality.skippedAnalyses.length === 1 ? 'is' : 'es'} didn't have enough of your data yet to say anything reliable.`,
+    summary: `We looked, but ${dataQuality.skippedAnalyses.length} analys${dataQuality.skippedAnalyses.length === 1 ? 'is has' : 'es have'} nothing reliable to say yet.`,
     detail: dataQuality.skippedAnalyses.map((s) => `${s.analysis}: ${s.reason}`).join(' '),
     // This card reports what could NOT be concluded. Grading it as a strong
     // pattern would read as the opposite of what it says, so it carries the

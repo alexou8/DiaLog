@@ -23,3 +23,11 @@ export function formatLevel(mgdl: number, unit: DisplayUnit = 'MGDL'): string {
 export function formatDelta(mgdlDelta: number, unit: DisplayUnit = 'MGDL'): string {
   return formatLevel(Math.abs(mgdlDelta), unit);
 }
+
+/** A signed change from a starting level, e.g. "+2.1 mmol/L" or "-4 mg/dL". */
+export function formatChange(mgdlChange: number, unit: DisplayUnit = 'MGDL'): string {
+  const magnitude = formatDelta(mgdlChange, unit);
+  // "-0" reads as a direction, so a change that rounds to nothing has no sign.
+  if (Number.parseFloat(magnitude) === 0) return magnitude;
+  return `${mgdlChange > 0 ? '+' : '-'}${magnitude}`;
+}

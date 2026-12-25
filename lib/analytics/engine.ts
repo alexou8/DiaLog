@@ -7,14 +7,15 @@
  * over-claim confidence a small sample doesn't support.
  */
 import { EVIDENCE_THRESHOLDS } from '@/lib/domain/evidence';
-import type { Finding } from '@/lib/domain/evidence';
 import { dayKeyInZone } from '@/lib/domain/time';
 import { summarizeGlucose, type GlucoseSummary } from './glucose';
-import { runAssociations } from './associations';
+import { runAssociations, type SourcedFinding } from './associations';
 import { detectAnomalies, type AnomalyFlag } from './ml/anomaly';
 import { clusterDayPatterns, type DayCluster } from './ml/cluster';
 import { detectTrend, type TrendResult } from './ml/trend';
-import { computeFeatureImportance, type FeatureImportanceResult } from './ml/importance';
+import { analyzeFeatureImportance, type FeatureImportanceResult } from './ml/importance';
+import { buildMealEpisodes, episodeCoverage, type EpisodeCoverage } from './meal-episodes';
+import type { ReadingWeights } from './figures';
 import type { AnalyticsInput } from './types';
 
 export interface SkippedAnalysis {
@@ -37,6 +38,8 @@ export interface DataQualityReport {
   periodDays: number;
   averageGapMinutes: number | null;
   maxGapMinutes: number | null;
+  /** How many meals could be measured from a starting reading, and why others could not. */
+  mealEpisodes: EpisodeCoverage;
   skippedAnalyses: SkippedAnalysis[];
 }
 
@@ -44,7 +47,9 @@ export interface AnalyticsResult {
   /** Unit the findings were written in. Analysis is always mg/dL. */
   displayUnit: 'MGDL' | 'MMOLL';
   summary: GlucoseSummary;
-  findings: Finding[];
+  /** Each reading's share of `summary.averageMgdl` (see figures.ts). */
+  averageWeights: ReadingWeights;
+  findings: SourcedFinding[];
   anomalies: AnomalyFlag[];
   trend: TrendResult;
   dayPatterns: DayCluster[] | null;
@@ -68,11 +73,25 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
     input.periodStart,
     input.periodEnd,
   );
-  const findings = runAssociations(input);
+  const withheld = input.withheld;
+  const findings = runAssociations(input).filter((f) => !withheld?.findingKinds.includes(f.kind));
   const anomalies = detectAnomalies(input.glucose, { timezone: input.timezone });
   const trend = detectTrend(input);
   const dayPatterns = clusterDayPatterns(input);
-  const featureImportance = computeFeatureImportance(input);
+  const ranking = analyzeFeatureImportance(input);
+  let featureImportance = ranking.result;
+  let importanceReason = ranking.reason;
+  if (featureImportance && withheld && withheld.factors.length > 0) {
+    const shown = featureImportance.coefficients.filter(
+      (c) => !withheld.factors.includes(c.feature),
+    );
+    if (shown.length === 0) {
+      featureImportance = null;
+      importanceReason = withheld.reason;
+    } else {
+      featureImportance = { ...featureImportance, coefficients: shown };
+    }
+  }
 
   const skippedAnalyses: SkippedAnalysis[] = [];
 
@@ -94,13 +113,15 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
   if (featureImportance === null) {
     skippedAnalyses.push({
       analysis: 'feature-importance',
-      reason: `Fewer than ${EVIDENCE_THRESHOLDS.model!.early} post-meal readings with enough logged context (carbs, activity, sleep, etc.) to fit a personalised model.`,
+      reason: importanceReason ?? 'Not enough data to compare factors.',
     });
   }
 
   const foundKinds = new Set(findings.map((f) => f.kind));
   for (const kind of ASSOCIATION_KINDS) {
-    if (!foundKinds.has(kind)) {
+    if (withheld?.findingKinds.includes(kind)) {
+      skippedAnalyses.push({ analysis: `association:${kind}`, reason: withheld.reason });
+    } else if (!foundKinds.has(kind)) {
       skippedAnalyses.push({
         analysis: `association:${kind}`,
         reason: `Not enough paired data (both groups need at least a few comparable days/meals) to compare for "${kind}".`,
@@ -129,12 +150,14 @@ export function runAnalytics(input: AnalyticsInput): AnalyticsResult {
     periodDays,
     averageGapMinutes: summary.averageGapMinutes,
     maxGapMinutes: summary.maxGapMinutes,
+    mealEpisodes: episodeCoverage(buildMealEpisodes(input.meals, input.glucose)),
     skippedAnalyses,
   };
 
   return {
     displayUnit: input.displayUnit ?? 'MGDL',
     summary,
+    averageWeights: new Map(input.glucose.map((g) => [g.id, 1 / input.glucose.length])),
     findings,
     anomalies,
     trend,

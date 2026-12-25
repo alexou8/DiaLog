@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   commitImport,
   ImportError,
   prepareImport,
   undoImport,
 } from '@/lib/services/import-service';
+import { deleteAllHealthData } from '@/lib/db/health-records';
+import { dedupeKey } from '@/lib/domain/dedupe';
 import {
   prisma,
   createTestUser,
@@ -341,17 +343,8 @@ describe('undoImport', () => {
     ).toBe(imported);
   });
 
-  // KNOWN BUG (reported, not fixed — see final summary): undoImport's own doc
-  // comment says it removes "an entire import batch and everything it
-  // created", and commitImport's `imported` return value counts every kind of
-  // row the batch wrote (glucose, meals, AND medications/exercise/sleep/
-  // weight/notes). But undoImport only deletes GlucoseReading and Meal rows
-  // (the only two models with an importBatchId column) — medication rows
-  // created by the same import are silently left behind once the
-  // ImportBatch row is deleted, with no way to trace them back to a batch
-  // afterward. A user who imports sample_logs.csv (glucose + meal + med
-  // rows) and clicks "undo" is told their import was undone, but their
-  // medication history still contains rows from that file.
+  // undoImport once deleted only glucose and meals, leaving imported medication
+  // rows behind with nothing to trace them back to the file.
   it('undoImport removes every record type the batch created, not only glucose and meals', async () => {
     const { user: owner } = await newUser('undo-mixed-batch');
 
@@ -385,5 +378,313 @@ describe('undoImport', () => {
     expect(await prisma.medicationEvent.count({ where: { userId: owner.id } })).toBe(0);
     // Everything the import wrote is accounted for in the returned count.
     expect(removed).toBe(imported);
+  });
+
+  it('never stores a night twice when two Apple Health exports overlap', async () => {
+    const { user } = await newUser('import-sleep-overlap');
+    const { user: other } = await newUser('import-sleep-overlap-other');
+    const stage = (start: string, end: string) =>
+      `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="${start} +0000" endDate="${end} +0000" value="HKCategoryValueSleepAnalysisAsleepCore"/>`;
+    const importing = async (userId: string, filename: string, rows: string[]) => {
+      const bytes = Buffer.from(
+        `<?xml version="1.0" encoding="UTF-8"?><HealthData locale="en_CA">${rows.join('')}</HealthData>`,
+      );
+      const file = {
+        userId,
+        filename,
+        mimeType: 'application/xml',
+        bytes: new Uint8Array(bytes).buffer,
+        timezone: 'UTC',
+      };
+      const prepared = await prepareImport(file);
+      const { batchId } = await commitImport({ ...file, byteSize: bytes.byteLength, prepared });
+      return { batchId, summary: prepared.summary };
+    };
+    const nights = (userId: string) =>
+      prisma.sleepSession.findMany({
+        where: { userId },
+        orderBy: { takenAt: 'asc' },
+        select: { takenAt: true, durationMin: true },
+      });
+
+    // Exported in the middle of the night, then again the next evening.
+    const firstHalf = stage('2026-01-10 23:00:00', '2026-01-11 03:00:00');
+    const secondHalf = stage('2026-01-11 03:00:00', '2026-01-11 07:00:00');
+    const nextNight = stage('2026-01-11 23:30:00', '2026-01-12 06:30:00');
+    const early = await importing(user.id, 'early.xml', [firstHalf]);
+    const late = await importing(user.id, 'late.xml', [firstHalf, secondHalf, nextNight]);
+
+    expect((await nights(user.id)).map((n) => n.durationMin)).toEqual([240, 420]);
+    expect(late.summary).toMatchObject({ rowsImported: 1, rowsDuplicate: 1, rowsOverlapping: 1 });
+    expect(late.summary.warnings.join(' ')).toMatch(/overlaps? sleep .* already in DiaLog/);
+
+    // What the notice says to do, done: the fuller night takes its place.
+    await undoImport(user.id, early.batchId);
+    await importing(user.id, 'late.xml', [firstHalf, secondHalf, nextNight]);
+    expect((await nights(user.id)).map((n) => n.durationMin)).toEqual([480, 420]);
+
+    // An older, shorter export adds nothing over the fuller one either.
+    await importing(user.id, 'early.xml', [firstHalf]);
+    expect(await nights(user.id)).toHaveLength(2);
+
+    // Someone else's nights have no say in it.
+    const theirs = await importing(other.id, 'early.xml', [firstHalf]);
+    expect(theirs.summary).toMatchObject({ rowsImported: 1, rowsOverlapping: 0 });
+  });
+
+  it('stores a night once when two overlapping files are saved at the same moment', async () => {
+    const night = (end: string) =>
+      Buffer.from(
+        JSON.stringify([
+          {
+            type: 'sleep',
+            timestamp: '2026-01-10T23:00:00Z',
+            endedAt: end,
+            // Different lengths, so different keys: the database alone would keep both.
+            durationMin: (Date.parse(end) - Date.parse('2026-01-10T23:00:00Z')) / 60_000,
+          },
+        ]),
+      );
+    for (let round = 0; round < 5; round++) {
+      const { user } = await newUser(`import-sleep-race-${round}`);
+      const files = await Promise.all(
+        ['2026-01-11T03:00:00Z', '2026-01-11T07:00:00Z'].map(async (end, i) => {
+          const bytes = new Uint8Array(night(end)).buffer;
+          const file = {
+            userId: user.id,
+            filename: `night-${i}.json`,
+            mimeType: 'application/json',
+            bytes,
+            timezone: 'UTC',
+          };
+          return { ...file, byteSize: bytes.byteLength, prepared: await prepareImport(file) };
+        }),
+      );
+      // Both were checked against an empty history, so both expect to be added.
+      for (const { prepared } of files) expect(prepared.summary.rowsImported).toBe(1);
+      const results = await Promise.all(files.map(commitImport));
+      expect(await prisma.sleepSession.count({ where: { userId: user.id } })).toBe(1);
+
+      // The one that lost says so, to the person and in the import history.
+      expect(results.map((r) => r.imported).sort()).toEqual([0, 1]);
+      const lost = results.find((r) => r.imported === 0)!;
+      expect(lost.summary).toMatchObject({ rowsImported: 0, rowsDuplicate: 1, rowsOverlapping: 1 });
+      expect(lost.summary.warnings.join(' ')).toMatch(/overlaps sleep .* already in DiaLog/);
+      expect(
+        await prisma.importBatch.findUniqueOrThrow({ where: { id: lost.batchId } }),
+      ).toMatchObject({ rowsImported: 0, rowsDuplicate: 1, status: 'COMPLETED' });
+    }
+  });
+
+  it('cannot be undone part-way through, so nothing is left without its import', async () => {
+    const { user } = await newUser('import-undo-race');
+    const bytes = new Uint8Array(
+      Buffer.from(
+        JSON.stringify([
+          { type: 'glucose', timestamp: '2026-01-10T08:00:00Z', value: 120, unit: 'mg/dL' },
+          {
+            type: 'sleep',
+            timestamp: '2026-01-10T23:00:00Z',
+            endedAt: '2026-01-11T07:00:00Z',
+            durationMin: 480,
+          },
+        ]),
+      ),
+    ).buffer;
+    const file = {
+      userId: user.id,
+      filename: 'race.json',
+      mimeType: 'application/json',
+      bytes,
+      timezone: 'UTC',
+    };
+    const prepared = await prepareImport(file);
+    expect(prepared.summary.rowsImported).toBe(2);
+
+    // Hold the person's import lock, so the import stops part-way.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE`;
+      locked();
+      await held;
+    });
+    await isLocked;
+    const saving = commitImport({ ...file, byteSize: bytes.byteLength, prepared });
+    try {
+      await vi.waitFor(async () => {
+        const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        expect(Number(row!.waiting)).toBeGreaterThan(0);
+      }, 5_000);
+      expect(await prisma.importBatch.findMany({ where: { userId: user.id } })).toEqual([]);
+    } finally {
+      release();
+    }
+    await holder;
+    const { batchId } = await saving;
+
+    // Two undos at once: one removes everything, the other finds nothing.
+    const removed = await Promise.all([undoImport(user.id, batchId), undoImport(user.id, batchId)]);
+    expect(removed.sort()).toEqual([0, 2]);
+    expect(await prisma.glucoseReading.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.sleepSession.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('leaves nothing behind when all records are deleted while an import is saving', async () => {
+    const { user } = await newUser('import-erase-race');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let written = () => {};
+    const isWritten = new Promise<void>((resolve) => (written = resolve));
+    // An import that has its lock and its rows, and has not committed yet.
+    const importing = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE`;
+      const batch = await tx.importBatch.create({
+        data: {
+          userId: user.id,
+          connectorId: 'generic-json',
+          connectorName: 'JSON',
+          filename: 'race.json',
+          mimeType: 'application/json',
+          byteSize: 1,
+        },
+      });
+      await tx.glucoseReading.create({
+        data: {
+          userId: user.id,
+          takenAt: new Date('2026-01-10T08:00:00Z'),
+          valueMgdl: 120,
+          source: 'IMPORT',
+          importBatchId: batch.id,
+          dedupeKey: 'erase-race',
+        },
+      });
+      written();
+      await held;
+    });
+    await Promise.race([isWritten, importing]);
+    let erased = false;
+    const erasing = deleteAllHealthData(user.id).then((removed) => {
+      erased = true;
+      return removed;
+    });
+    try {
+      await vi.waitFor(async () => {
+        const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        expect(erased || Number(row!.waiting) > 0).toBe(true);
+      }, 5_000);
+    } finally {
+      release();
+    }
+    await importing;
+    expect(await erasing).toMatchObject({ glucose: 1, importBatches: 1 });
+    expect(await prisma.glucoseReading.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('chooses again within the file when another import has taken the longer night', async () => {
+    const { user } = await newUser('import-reselect');
+    const prepare = async (filename: string, spans: [string, string][]) => {
+      const bytes = new Uint8Array(
+        Buffer.from(
+          JSON.stringify(
+            spans.map(([timestamp, endedAt]) => ({
+              type: 'sleep',
+              timestamp,
+              endedAt,
+              durationMin: (Date.parse(endedAt) - Date.parse(timestamp)) / 60_000,
+            })),
+          ),
+        ),
+      ).buffer;
+      const file = {
+        userId: user.id,
+        filename,
+        mimeType: 'application/json',
+        bytes,
+        timezone: 'UTC',
+      };
+      return { ...file, byteSize: bytes.byteLength, prepared: await prepareImport(file) };
+    };
+    const first = await prepare('two.json', [
+      ['2026-01-10T22:00:00Z', '2026-01-11T06:00:00Z'],
+      ['2026-01-11T04:00:00Z', '2026-01-11T07:00:00Z'],
+    ]);
+    expect(first.prepared.summary).toMatchObject({ rowsImported: 1, rowsOverlapping: 0 });
+    await commitImport(
+      await prepare('other.json', [['2026-01-10T22:00:00Z', '2026-01-11T03:00:00Z']]),
+    );
+
+    const { imported, summary } = await commitImport(first);
+    expect(imported).toBe(1);
+    expect(summary).toMatchObject({ rowsImported: 1, rowsDuplicate: 1, rowsOverlapping: 1 });
+    expect(summary.warnings.join(' ')).not.toMatch(/longer/);
+    const stored = await prisma.sleepSession.findMany({
+      where: { userId: user.id },
+      orderBy: { takenAt: 'asc' },
+    });
+    expect(stored.map((s) => s.endedAt.toISOString())).toEqual([
+      '2026-01-11T03:00:00.000Z',
+      '2026-01-11T07:00:00.000Z',
+    ]);
+  });
+
+  it('stores Omron blood pressure as blood pressure, once, and undoes it', async () => {
+    const { user: owner } = await newUser('import-omron');
+    const { user: other } = await newUser('import-omron-other');
+    // Typed in by hand before the file was imported: the same reading, so the
+    // file must not add it again and undoing the file must not remove it.
+    const takenAt = new Date('2026-01-20T08:00:00Z');
+    await prisma.bloodPressureMeasurement.create({
+      data: {
+        userId: owner.id,
+        takenAt,
+        systolic: 120,
+        diastolic: 80,
+        dedupeKey: dedupeKey({ type: 'bp', takenAt, value: 120, discriminator: '80' }),
+      },
+    });
+
+    const bytes = readBytes('tests/fixtures/import/omron.csv');
+    const file = {
+      filename: 'omron.csv',
+      mimeType: 'text/csv',
+      bytes,
+      timezone: 'UTC',
+    };
+    const prepared = await prepareImport({ userId: owner.id, ...file });
+    expect(prepared.connectorId).toBe('omron');
+    expect(prepared.summary).toMatchObject({ rowsImported: 1, rowsDuplicate: 1, rowsRejected: 0 });
+    // The stored reading has no pulse and the file does, so it is not "already
+    // in DiaLog" in full.
+    expect(prepared.summary.rowsWithUnstoredDetails).toBe(1);
+    expect(prepared.summary.warnings.join(' ')).toMatch(/such as a pulse/);
+
+    const { batchId, imported } = await commitImport({
+      userId: owner.id,
+      filename: file.filename,
+      mimeType: file.mimeType,
+      byteSize: bytes.byteLength,
+      prepared,
+    });
+    expect(imported).toBe(1);
+    expect(await prisma.noteEntry.count({ where: { userId: owner.id } })).toBe(0);
+    const stored = await prisma.bloodPressureMeasurement.findFirstOrThrow({
+      where: { userId: owner.id, importBatchId: batchId },
+    });
+    expect(stored).toMatchObject({ systolic: 118, diastolic: 78, pulse: 70, source: 'IMPORT' });
+
+    // Someone else's undo of this batch changes nothing.
+    expect(await undoImport(other.id, batchId)).toBe(0);
+    expect(await prisma.bloodPressureMeasurement.count({ where: { userId: owner.id } })).toBe(2);
+
+    expect(await undoImport(owner.id, batchId)).toBe(1);
+    const left = await prisma.bloodPressureMeasurement.findMany({ where: { userId: owner.id } });
+    expect(left.map((r) => r.systolic)).toEqual([120]);
   });
 });
