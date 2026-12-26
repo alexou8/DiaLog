@@ -56,6 +56,21 @@ test.describe('public demo', () => {
     await expect(scene.getByRole('radio', { name: '2.0 mmol/L smaller rise' })).toBeChecked();
   });
 
+  test('the demo controls are on the first screen of a phone', async ({ page }) => {
+    // The app uses the device's own font, and CI's is wider than a phone's, so
+    // this allows the whole screen and not only what the browser's bars leave.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/demo');
+    const controls = page.getByRole('group', { name: 'What a walk after dinner really does' });
+    // Polled, because hydration replaces the prerendered controls.
+    await expect
+      .poll(async () => {
+        const box = await controls.boundingBox();
+        return box ? box.y + box.height : Infinity;
+      })
+      .toBeLessThanOrEqual(844);
+  });
+
   test('an experiment comes out supported or inconclusive, and says why', async ({ page }) => {
     await page.goto('/demo');
     const scene = page.getByRole('region', {

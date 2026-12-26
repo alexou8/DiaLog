@@ -32,18 +32,17 @@ export default async function DemoPage() {
   const tally = buildDemoTally();
 
   return (
-    <div className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
+    <div className="mx-auto max-w-5xl px-5 py-5 sm:py-14">
       <header>
         <h1 className="max-w-3xl text-3xl font-bold tracking-tight sm:text-4xl">
           Does this habit work for me, and how sure can I be?
         </h1>
-        <p className="dl-measure mt-4 text-lg text-ink-muted">
-          DiaLog answers with an experiment on your own days, and says so when it cannot tell. Set
-          how much an evening walk really matters, and see whether the experiment finds out.
+        <p className="dl-measure mt-3 text-lg text-ink-muted sm:mt-4">
+          DiaLog answers with an experiment on your own days, and says so when it cannot tell.
         </p>
         <p className="dl-measure mt-3 text-sm text-ink-muted">
-          <strong className="font-semibold text-ink">The data is synthetic.</strong> No person
-          logged it and it has no clinical meaning. Nothing you do here is saved or sent anywhere.
+          <strong className="font-semibold text-ink">The data is synthetic.</strong> It has no
+          clinical meaning, and nothing you do here is saved or sent.
         </p>
       </header>
 

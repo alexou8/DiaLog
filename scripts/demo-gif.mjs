@@ -47,9 +47,9 @@ try {
       // Each step clicks the real control, and so is a real run of the draw and
       // the analysis. Verdicts are printed so a change in the story is noticed.
       const steps = [
-        ['What the walk really does', '1.0 mmol/L smaller rise', 3.6],
+        ['What a walk after dinner really does', '1.0 mmol/L smaller rise', 3.6],
         ['Pairs of days', '12', 3.2],
-        ['What the walk really does', 'Nothing at all', 3.6],
+        ['What a walk after dinner really does', 'Nothing at all', 3.6],
       ];
       console.log(await headline.textContent());
       for (const [legend, option, seconds] of steps) {

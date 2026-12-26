@@ -89,6 +89,31 @@ test.describe('keyboard-only journey', () => {
   });
 });
 
+test.describe('the panel that closes behind a new page', () => {
+  test.use({ viewport: { width: 1280, height: 900 }, storageState: SHARED_STATE });
+
+  test('does not take focus from the field being typed in', async ({ page }) => {
+    await page.goto('/app');
+    await page.getByRole('button', { name: 'Add', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'What would you like to log?' });
+    await expect(dialog).toBeVisible();
+    // A slow device: the new page is ready long before the panel has gone.
+    await page.addStyleTag({
+      content: '[role="dialog"] { animation-duration: 2s !important; }',
+    });
+    await dialog.getByRole('link', { name: /Glucose reading/ }).click();
+
+    const reading = page.getByLabel(/Your reading/);
+    await expect(reading).toBeFocused();
+    await expect(dialog).toBeAttached();
+    await page.keyboard.type('1');
+    await expect(dialog).not.toBeAttached();
+    await page.keyboard.type('2');
+    await expect(reading).toHaveValue('12');
+    await expect(reading).toBeFocused();
+  });
+});
+
 /** The computed focus indicator of whatever currently has focus. */
 async function focusIndicator(page: Page) {
   return page.evaluate(() => {
