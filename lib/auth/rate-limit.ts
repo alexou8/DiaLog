@@ -1,23 +1,17 @@
 /**
- * Fixed-window rate limiting.
+ * Fixed-window rate limiting, counted in Postgres.
  *
- * The in-memory store is per server instance. On a single long-lived server
- * that is a real limit; on serverless (Vercel) every warm instance has its own
- * Map and a cold start empties it, so each budget below is really "per
- * instance", and an attacker who fans requests out multiplies it by however
- * many instances are warm. It still blunts naive scripts, but it is not a hard
- * ceiling. The interface is deliberately narrow so it can be swapped for a
- * shared store (a Postgres table, or Redis / Vercel KV) without touching call
- * sites — see docs/SECURITY.md, "Rate limiting — and its real limitation".
+ * The counts are shared by every server instance and survive a restart. They
+ * used to live in a Map per process, which on serverless gave an attacker a
+ * fresh budget on every warm instance and every cold start.
+ *
+ * If the store cannot be reached, the attempt is refused, never let through:
+ * these budgets are the only brake on password guessing. That costs no
+ * availability worth having, because every limited action needs the same
+ * database to do its work. See docs/SECURITY.md, "Rate limiting".
  */
 import { createHmac } from 'node:crypto';
-
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
-
-const buckets = new Map<string, Bucket>();
+import { countHit, deleteBudget, deleteExpiredBudgets } from './rate-limit-store';
 
 export interface RateLimitResult {
   ok: boolean;
@@ -25,37 +19,74 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
-export function rateLimit(key: string, limit: number, windowMs: number): RateLimitResult {
-  const now = Date.now();
-  const existing = buckets.get(key);
-  if (!existing || existing.resetAt <= now) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { ok: true, remaining: limit - 1, retryAfterSeconds: 0 };
+/**
+ * The store could not be reached. Left uncaught it fails the request, which is
+ * the safe outcome; a route that redirects catches it to show its own message.
+ */
+export class RateLimitUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('The rate-limit store could not be reached, so the request was refused.', { cause });
+    this.name = 'RateLimitUnavailableError';
   }
-  existing.count += 1;
-  if (existing.count > limit) {
-    return {
-      ok: false,
-      remaining: 0,
-      retryAfterSeconds: Math.ceil((existing.resetAt - now) / 1000),
-    };
+}
+
+export async function rateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  await cleanUpNowAndThen();
+  let hit;
+  try {
+    hit = await countHit(storedKey(key), windowMs);
+  } catch (error) {
+    throw new RateLimitUnavailableError(error);
   }
-  return { ok: true, remaining: limit - existing.count, retryAfterSeconds: 0 };
+  return hit.count > limit
+    ? { ok: false, remaining: 0, retryAfterSeconds: hit.retryAfterSeconds }
+    : { ok: true, remaining: limit - hit.count, retryAfterSeconds: 0 };
 }
 
 /**
- * Forget a bucket. Used where a budget should only count failures: the caller
+ * Forget a budget. Used where a budget should only count failures: the caller
  * still charges every attempt up front (so concurrent requests cannot all slip
- * past the check before any is counted) and refunds the whole bucket once an
+ * past the check before any is counted) and refunds the whole budget once an
  * attempt succeeds.
  */
-export function resetRateLimit(key: string): void {
-  buckets.delete(key);
+export async function resetRateLimit(key: string): Promise<void> {
+  try {
+    await deleteBudget(storedKey(key));
+  } catch {
+    // The attempt already succeeded. A budget left charged expires by itself.
+  }
 }
 
-/** Opportunistic cleanup so the map cannot grow without bound. */
-export function pruneRateLimits(now = Date.now()): void {
-  for (const [key, bucket] of buckets) if (bucket.resetAt <= now) buckets.delete(key);
+const CLEAN_UP_EVERY_MS = 60_000;
+let lastCleanUp = 0;
+
+/** Expired rows are swept by ordinary traffic, at most once a minute per instance. */
+async function cleanUpNowAndThen(): Promise<void> {
+  if (Date.now() - lastCleanUp < CLEAN_UP_EVERY_MS) return;
+  lastCleanUp = Date.now();
+  try {
+    await deleteExpiredBudgets();
+  } catch {
+    // An expired row left behind is ignored by the count, only untidy.
+  }
+}
+
+function secret(): string {
+  const value = process.env.AUTH_SECRET;
+  if (!value || value.length < 32) throw new Error('Rate limiting is not configured.');
+  return value;
+}
+
+/**
+ * Keys name an IP address, an email or a user id. The table holds only their
+ * HMAC: a plain hash of an IPv4 address can be reversed by trying them all.
+ */
+function storedKey(key: string): string {
+  return createHmac('sha256', secret()).update(`rate-limit-bucket\0${key}`).digest('hex');
 }
 
 /**
@@ -63,16 +94,13 @@ export function pruneRateLimits(now = Date.now()): void {
  *
  * Keyed by the address rather than a user id so an unknown address is limited
  * exactly like a known one; anything else would make the limiter itself an
- * account-existence oracle. HMAC'd with AUTH_SECRET so the bucket map never
- * holds raw addresses, and a dump of it cannot be matched against a list of
- * addresses without the secret. `scope` is mixed into the MAC so the sign-in
+ * account-existence oracle. HMAC'd here as well as in the store, so the raw
+ * address goes no further than this function. `scope` is mixed into the MAC so the sign-in
  * and any future per-account buckets can never collide. Callers must already
  * have checked that AUTH_SECRET is configured (both credential actions do).
  */
 export function accountRateLimitKey(scope: string, email: string): string {
-  const secret = process.env.AUTH_SECRET;
-  if (!secret || secret.length < 32) throw new Error('Rate limiting is not configured.');
-  const digest = createHmac('sha256', secret)
+  const digest = createHmac('sha256', secret())
     .update(`rate-limit-account\0${scope}\0`)
     .update(email.trim().toLowerCase())
     .digest('hex');
@@ -87,7 +115,7 @@ export const RATE_LIMITS = {
   // the IP budget because anyone can spend it on a victim's behalf: at 20 per
   // 15 minutes a deliberate lockout lasts at most a quarter of an hour and
   // leaves password recovery and Google sign-in working, while a distributed
-  // guesser gets ~80 guesses an hour (per instance — see the header) against a
+  // guesser gets ~80 guesses an hour against a
   // password of at least 10 characters. A successful sign-in clears the
   // bucket, so only failures accumulate: otherwise ordinary traffic to one
   // account (the shared demo, whose recovery and Google paths are disabled)

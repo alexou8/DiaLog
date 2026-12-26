@@ -13,7 +13,7 @@ import { OAUTH_COOKIE, OAUTH_MAX_AGE_S, safeNext, sealAttempt } from '@/lib/auth
 import { readSessionCookie } from '@/lib/auth/session';
 import { isDemoEmail } from '@/lib/auth/demo';
 import { prisma } from '@/lib/db/prisma';
-import { RATE_LIMITS, pruneRateLimits, rateLimit } from '@/lib/auth/rate-limit';
+import { RATE_LIMITS, rateLimit } from '@/lib/auth/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,17 +48,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (isDemoEmail(owner?.email)) return bounce(request, '/app/settings', 'demo_read_only');
   }
 
-  pruneRateLimits();
   const ip =
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
     request.headers.get('x-real-ip') ??
     'unknown';
-  const limit = rateLimit(
+  const { ok } = await rateLimit(
     `oauth:${ip}`,
     RATE_LIMITS.oauthStart.limit,
     RATE_LIMITS.oauthStart.windowMs,
-  );
-  if (!limit.ok) return bounce(request, linking ? '/app/settings' : '/sign-in', 'exchange_failed');
+    // Store unreachable: refuse, but by returning the person to where they were.
+  ).catch(() => ({ ok: false }));
+  if (!ok) return bounce(request, linking ? '/app/settings' : '/sign-in', 'exchange_failed');
 
   const state = randomToken();
   const nonce = randomToken();

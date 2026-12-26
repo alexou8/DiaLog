@@ -1,8 +1,9 @@
 import type { InsightCard } from '@/lib/analytics/insights';
 import { EVIDENCE_LABELS } from '@/lib/domain/evidence';
-import { Badge, Card, WhyThis } from '@/components/ui';
+import { Badge, ButtonLink, Card, WhyThis } from '@/components/ui';
 
-const EVIDENCE_TONE = {
+/** Badge tone per grade, shared with the public demo so a grade looks the same in both. */
+export const EVIDENCE_TONE = {
   INSUFFICIENT: 'neutral',
   EARLY: 'info',
   EMERGING: 'brand',
@@ -34,6 +35,14 @@ const HUMAN_KEYS: Record<string, string> = {
   kind: 'Analysis',
 };
 
+/**
+ * Observations a person can put to a test. An observation compares days that
+ * already differed in other ways; an experiment decides the days by chance.
+ */
+const TESTABLE: Record<string, string> = {
+  'post-dinner-activity': 'walk-after-dinner',
+};
+
 export function InsightCardView({ insight }: { insight: InsightCard }) {
   const evidence = EVIDENCE_LABELS[insight.evidenceLevel];
 
@@ -46,6 +55,17 @@ export function InsightCardView({ insight }: { insight: InsightCard }) {
 
       <p className="mt-2 text-ink-muted">{insight.summary}</p>
       {insight.detail ? <p className="mt-2 text-ink-muted">{insight.detail}</p> : null}
+      {TESTABLE[insight.kind] ? (
+        <div className="mt-3">
+          <ButtonLink
+            href={`/app/experiments/new?habit=${TESTABLE[insight.kind]}`}
+            variant="secondary"
+            size="sm"
+          >
+            Test this with an experiment
+          </ButtonLink>
+        </div>
+      ) : null}
 
       <WhyThis>
         <dl className="space-y-2">

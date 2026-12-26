@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { requireOnboardedUser } from '@/lib/auth/current-user';
 import { getProvider, resolveProviderForUser } from '@/lib/ai/provider';
+import { MIN_SHARED_GROUP } from '@/lib/domain/evidence';
 import { recordCounts } from '@/lib/db/health-records';
 import {
   ButtonLink,
@@ -65,7 +66,8 @@ export default async function AssistantPage() {
         {provider.isExternal ? (
           <p>
             Your question is sent word for word, together with summarised findings such as your
-            average post-dinner reading across 14 days. Your individual readings are not. You can
+            average post-dinner reading across 14 days. An average is sent only if it covers at
+            least {MIN_SHARED_GROUP} of your records, and your stored readings are not sent. You can
             withdraw this in Settings.
           </p>
         ) : externalAvailable ? (

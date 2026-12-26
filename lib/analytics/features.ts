@@ -22,7 +22,7 @@ export interface GlucoseFeatureRow {
   lastMealCarbsG: number | null;
   minutesSinceMedication: number | null;
   minutesSinceExercise: number | null;
-  /** Minutes of logged exercise whose start fell in the 3 hours before this reading. */
+  /** Minutes of logged exercise that fell in the 3 hours before this reading, not after it. */
   exerciseMinutesPrior3h: number;
   hour: number;
   weekday: number;
@@ -87,9 +87,12 @@ export function computeGlucoseFeatures(
   let mealPtr = -1; // index of last meal with takenAt <= ts
   let medPtr = -1;
   let exLastEndedPtr = -1; // index of last exercise session whose end <= ts (assumes non-overlapping, chronological sessions)
-  let exWindowStart = 0; // sliding window [exWindowStart, exWindowEnd) of sessions with takenAt in (ts-3h, ts]
+  let exWindowStart = 0; // sliding window [exWindowStart, exWindowEnd) of sessions that can reach (ts-3h, ts]
   let exWindowEnd = 0;
-  let exWindowSum = 0;
+  const longestSessionMs = sortedExercise.reduce(
+    (longest, e) => Math.max(longest, exerciseEnd(e).getTime() - e.takenAt.getTime()),
+    0,
+  );
   let sleepPtr = -1; // index of last sleep session with endedAt <= ts
 
   const results = new Array<GlucoseFeatureRow>(glucose.length);
@@ -134,20 +137,27 @@ export function computeGlucoseFeatures(
       if (mins <= opts.exerciseLookbackMin) minutesSinceExercise = mins;
     }
 
-    // Sliding 3h window of exercise minutes, keyed on session start time.
+    // Exercise minutes inside the 3h before the reading. A session still going
+    // when the reading was taken counts only for the part already done.
+    const windowStartMs = ts - 180 * 60_000;
     while (
       exWindowEnd < sortedExercise.length &&
       sortedExercise[exWindowEnd]!.takenAt.getTime() <= ts
     ) {
-      exWindowSum += sortedExercise[exWindowEnd]!.durationMin;
       exWindowEnd++;
     }
     while (
       exWindowStart < exWindowEnd &&
-      sortedExercise[exWindowStart]!.takenAt.getTime() < ts - 180 * 60_000
+      sortedExercise[exWindowStart]!.takenAt.getTime() < windowStartMs - longestSessionMs
     ) {
-      exWindowSum -= sortedExercise[exWindowStart]!.durationMin;
       exWindowStart++;
+    }
+    let exerciseMinutesPrior3h = 0;
+    for (let i = exWindowStart; i < exWindowEnd; i++) {
+      const session = sortedExercise[i]!;
+      const from = Math.max(session.takenAt.getTime(), windowStartMs);
+      const to = Math.min(exerciseEnd(session).getTime(), ts);
+      exerciseMinutesPrior3h += Math.min(session.durationMin, Math.max(0, to - from) / 60_000);
     }
 
     while (sleepPtr + 1 < sortedSleep.length && sortedSleep[sleepPtr + 1]!.endedAt.getTime() <= ts)
@@ -169,7 +179,7 @@ export function computeGlucoseFeatures(
       lastMealCarbsG,
       minutesSinceMedication,
       minutesSinceExercise,
-      exerciseMinutesPrior3h: exWindowSum,
+      exerciseMinutesPrior3h,
       hour,
       weekday: weekdayInZone(g.takenAt, opts.timezone),
       timeOfDay: timeOfDayBucket(hour),

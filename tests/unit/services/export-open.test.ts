@@ -13,6 +13,7 @@ const db = vi.hoisted(() => {
   return {
     profile: { findUniqueOrThrow: vi.fn() },
     glucoseReading: empty(),
+    experiment: empty(),
     meal: empty(),
     exerciseSession: empty(),
     sleepSession: empty(),

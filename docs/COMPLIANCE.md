@@ -53,19 +53,19 @@ not conformance to it.
 
 ## Data-protection practices actually implemented
 
-| Practice                                        | Status               | Where                                                                                                                                                    |
-| ----------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Per-user data isolation on every read and write | Implemented, tested  | `lib/db/health-records.ts`; `tests/integration/authorization.test.ts` asserts by content, not count                                                      |
-| Encryption in transit                           | Implemented          | HSTS with preload; secure cookies in production                                                                                                          |
-| Encryption at rest                              | Deployment-dependent | Provided by the database host, not by the application                                                                                                    |
-| Passwords hashed                                | Implemented          | bcrypt, cost 12                                                                                                                                          |
-| Session revocation                              | Implemented          | `User.tokenVersion`; "sign out everywhere" and password change both invalidate outstanding cookies                                                       |
-| Audit logging of security-relevant actions      | Implemented          | `lib/auth/audit.ts`. Never records health values or free text. Retained with a null user id after account deletion so the trail outlives the account     |
-| Right of access / portability                   | Implemented          | Full JSON and per-type CSV export, scoped to the signed-in user                                                                                          |
-| Right to erasure                                | Implemented          | Delete-all-records and full account deletion; see the deletion section of [DATA.md](DATA.md) for exactly what each clears                                |
-| Data minimisation toward third parties          | Implemented          | The AI layer never receives raw health records — only an evidence-graded bundle — and free text is redacted before any external provider without consent |
-| Breach detection and response                   | **Not implemented**  | No alerting, anomaly detection, or incident response process ships with the application                                                                  |
-| Formal retention schedule                       | **Not implemented**  | Data is retained until the user deletes it; there is no automatic expiry                                                                                 |
+| Practice                                        | Status               | Where                                                                                                                                                                                                                                                       |
+| ----------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Per-user data isolation on every read and write | Implemented, tested  | `lib/db/health-records.ts`; `tests/integration/authorization.test.ts` asserts by content, not count                                                                                                                                                         |
+| Encryption in transit                           | Implemented          | HSTS with preload; secure cookies in production                                                                                                                                                                                                             |
+| Encryption at rest                              | Deployment-dependent | Provided by the database host, not by the application                                                                                                                                                                                                       |
+| Passwords hashed                                | Implemented          | bcrypt, cost 12                                                                                                                                                                                                                                             |
+| Session revocation                              | Implemented          | `User.tokenVersion`; "sign out everywhere" and password change both invalidate outstanding cookies                                                                                                                                                          |
+| Audit logging of security-relevant actions      | Implemented          | `lib/auth/audit.ts`. Never records health values or free text. Retained with a null user id after account deletion so the trail outlives the account                                                                                                        |
+| Right of access / portability                   | Implemented          | Full JSON and per-type CSV export, scoped to the signed-in user                                                                                                                                                                                             |
+| Right to erasure                                | Implemented          | Delete-all-records and full account deletion; see the deletion section of [DATA.md](DATA.md) for exactly what each clears                                                                                                                                   |
+| Data minimisation toward third parties          | Implemented          | Stored records reach the AI layer only as an evidence-graded bundle. Nothing goes to an external provider without the user's consent; with it, the parts of the bundle that cover at least 5 records and the text they type (questions, quick log) are sent |
+| Breach detection and response                   | **Not implemented**  | No alerting, anomaly detection, or incident response process ships with the application                                                                                                                                                                     |
+| Formal retention schedule                       | **Not implemented**  | Data is retained until the user deletes it; there is no automatic expiry                                                                                                                                                                                    |
 
 ## Known gaps
 
@@ -81,19 +81,19 @@ Stated explicitly so no one mistakes silence for coverage.
   qualified clinician.
 - **No formal quality management system.** No QMS, design history file, risk
   management file, or verification and validation plan exists.
-- **Rate limiting is per instance.** The in-memory limiter does not coordinate
-  across instances, so limits are weaker in a multi-instance deployment. See
-  [SECURITY.md](SECURITY.md).
-- **No account recovery.** There is no password-reset flow; a user who forgets
-  their password and has no linked Google identity cannot recover the account.
+- **Rate limiting is not flood protection.** Budgets are shared by every
+  instance, but each check is a database write. See [SECURITY.md](SECURITY.md).
+- **Account recovery depends on email delivery.** Password reset works only
+  where an email provider is configured, and addresses are never verified. No
+  real provider has been exercised by the test suite.
 - **No monitoring or detective controls.** Nothing detects credential stuffing,
   cross-account probing, or abuse in progress.
 
 ## If you are deploying this for real
 
 Treat the list above as prerequisites, not as a backlog. At minimum: get an
-independent security assessment, put a shared-store rate limiter in front of
-the auth endpoints, establish monitoring and an incident response path, confirm
+independent security assessment, put flood protection in front of the app,
+establish monitoring and an incident response path, confirm
 your database host encrypts at rest and that backups are in scope for
 deletion requests, and take your own regulatory advice for your jurisdiction
 and intended use. The deployment checklist in [SECURITY.md](SECURITY.md) is the

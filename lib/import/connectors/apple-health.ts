@@ -13,7 +13,8 @@
  *   - HKQuantityTypeIdentifierBloodGlucose      -> glucose reading
  *   - HKQuantityTypeIdentifierDietaryCarbohydrates -> meal (carbs only)
  *   - HKQuantityTypeIdentifierBodyMass          -> weight
- *   - HKCategoryTypeIdentifierSleepAnalysis     -> sleep session
+ *   - HKCategoryTypeIdentifierSleepAnalysis     -> one sleep session per night
+ *     (see apple-health-sleep.ts)
  *   - HKWorkoutType / <Workout .../> elements   -> exercise session
  *
  * `startDate`/`endDate` use the format `YYYY-MM-DD HH:mm:ss ±HHMM`, which
@@ -40,6 +41,7 @@ import type {
   ParsedFile,
   RowIssue,
 } from '../types';
+import { pushNights, sleepState, type SleepSegment } from './apple-health-sleep';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
@@ -147,6 +149,7 @@ export const appleHealthConnector: DeviceConnector = {
 
     const out: NormalizedRecord[] = [];
     const issues: RowIssue[] = [];
+    const sleepSegments: SleepSegment[] = [];
 
     recordEls.forEach((el, i) => {
       const rowNumber = i + 1;
@@ -259,8 +262,8 @@ export const appleHealthConnector: DeviceConnector = {
           });
           return;
         }
-        const durationMin = Math.round((end.getTime() - start.getTime()) / 60000);
-        if (durationMin <= 0) {
+        const lengthMs = end.getTime() - start.getTime();
+        if (lengthMs <= 0) {
           issues.push({
             rowNumber,
             code: 'INVALID_VALUE',
@@ -269,15 +272,38 @@ export const appleHealthConnector: DeviceConnector = {
           });
           return;
         }
-        pushIfStorable(
-          out,
-          issues,
-          { kind: 'sleep', takenAt: start, endedAt: end, durationMin, raw: rawObject(el) },
+        const state = sleepState(attr(el, 'value'));
+        if (!state) {
+          issues.push({
+            rowNumber,
+            code: 'UNSUPPORTED_ROW',
+            message: 'Sleep record is of a type this importer does not know.',
+            rawRow,
+          });
+          return;
+        }
+        // The same ceiling as sleep typed in by hand (lib/actions/records.ts).
+        if (state === 'asleep' && lengthMs > 24 * 3600 * 1000) {
+          issues.push({
+            rowNumber,
+            code: 'OUT_OF_RANGE',
+            message: 'Sleep record is longer than 24 hours.',
+            rawRow,
+          });
+          return;
+        }
+        sleepSegments.push({
+          state,
+          start: start.getTime(),
+          end: end.getTime(),
           rowNumber,
+          raw: rawObject(el),
           rawRow,
-        );
+        });
       }
     });
+
+    const sleepNote = pushNights(sleepSegments, out, issues);
 
     workoutEls.forEach((el, i) => {
       const rowNumber = recordEls.length + i + 1;
@@ -345,7 +371,7 @@ export const appleHealthConnector: DeviceConnector = {
       issues,
       rowsTotal: relevantRecordCount + workoutEls.length,
       detectedUnit,
-      warnings: [],
+      warnings: sleepNote ? [sleepNote] : [],
     };
   },
 };

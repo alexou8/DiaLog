@@ -67,7 +67,7 @@ export async function analyzeImportAction(
   formData: FormData,
 ): Promise<ImportState> {
   const user = await requireOnboardedUser();
-  const limit = rateLimit(
+  const limit = await rateLimit(
     `import:${user.id}`,
     RATE_LIMITS.import.limit,
     RATE_LIMITS.import.windowMs,
@@ -113,7 +113,7 @@ export async function commitImportAction(
   formData: FormData,
 ): Promise<ImportState> {
   const user = await requireOnboardedUser();
-  const limit = rateLimit(
+  const limit = await rateLimit(
     `import:${user.id}`,
     RATE_LIMITS.import.limit,
     RATE_LIMITS.import.windowMs,
@@ -136,7 +136,7 @@ export async function commitImportAction(
       timezone: user.profile.timezone,
     });
 
-    const { imported } = await commitImport({
+    const { imported, summary } = await commitImport({
       userId: user.id,
       filename: file.name,
       mimeType: file.type,
@@ -151,13 +151,14 @@ export async function commitImportAction(
     });
     revalidatePath('/app');
     revalidatePath('/app/glucose');
+    revalidatePath('/app/health');
     revalidatePath('/app/import');
 
     return {
       ok: true,
       stage: 'committed',
       connectorName: prepared.connectorName,
-      summary: prepared.summary,
+      summary,
       imported,
     };
   } catch (error) {

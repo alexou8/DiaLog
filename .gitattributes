@@ -3,7 +3,12 @@
 # CRLF and `npm run format:check` reports hundreds of false positives.
 * text=auto eol=lf
 *.png binary
+*.gif binary
 *.ico binary
 *.jpg binary
 *.webp binary
 *.woff2 binary
+
+# Third-party agent skills, kept so every contributor gets the same ones. They
+# are not DiaLog code, so leave them out of the language statistics and diffs.
+.claude/skills/** linguist-vendored

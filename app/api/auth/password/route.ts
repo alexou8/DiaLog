@@ -63,7 +63,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // the submitted passwords is even parsed.
   if (isDemoEmail(user.email)) return demoReadOnly(request);
 
-  const limit = rateLimit(
+  const limit = await rateLimit(
     `pwchange:${user.id}`,
     RATE_LIMITS.write.limit,
     RATE_LIMITS.write.windowMs,

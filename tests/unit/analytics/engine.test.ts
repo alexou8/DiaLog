@@ -163,4 +163,23 @@ describe('buildInsights', () => {
       expect(card.summary).not.toMatch(forbidden);
     }
   });
+
+  // It read "trending down, by about 7 mg/dL per week lower over the period".
+  it.each([
+    ['falling', 'down', -1],
+    ['rising', 'up', 1],
+  ] as const)('states the direction of a %s trend once', (classification, word, slope) => {
+    const glucose = Array.from({ length: 40 }, (_, day) =>
+      glucoseAt(
+        new Date(Date.UTC(2026, 0, day + 1, 15)).toISOString(),
+        150 + slope * day + (day % 2),
+      ),
+    );
+    const result = runAnalytics(baseInput({ glucose }));
+    expect(result.trend.classification).toBe(classification);
+    const card = buildInsights(result).find((c) => c.kind === 'trend')!;
+    expect(card.summary).toBe(
+      `Your average daily glucose has been trending ${word}, by about 7 mg/dL per week over the period.`,
+    );
+  });
 });

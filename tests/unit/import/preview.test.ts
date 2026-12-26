@@ -42,4 +42,21 @@ describe('previewDetail', () => {
       ),
     ).toBe('Oatmeal');
   });
+
+  // Sleep, weight and notes used to preview as "Not recorded".
+  it('describes every kind a connector can produce', () => {
+    const detail = (record: NormalizedRecord) => previewDetail(record, 'MMOLL', 'en-CA');
+    const base = { takenAt: T, raw: {} };
+    expect(
+      detail({ ...base, kind: 'bloodPressure', systolic: 120, diastolic: 80, pulse: 65 }),
+    ).toBe('Blood pressure 120/80 mmHg, pulse 65');
+    expect(
+      detail({ ...base, kind: 'bloodPressure', systolic: 120, diastolic: 80, pulse: null }),
+    ).toBe('Blood pressure 120/80 mmHg');
+    expect(detail({ ...base, kind: 'sleep', endedAt: T, durationMin: 425 })).toBe(
+      'Sleep, 7 h 5 min',
+    );
+    expect(detail({ ...base, kind: 'weight', weightKg: 72.44 })).toBe('Weight, 72.4 kg');
+    expect(detail({ ...base, kind: 'note', text: 'Felt fine' })).toBe('Note: Felt fine');
+  });
 });

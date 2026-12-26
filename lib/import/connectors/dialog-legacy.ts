@@ -13,7 +13,7 @@
  * they did when the ML pipeline produced them.
  */
 import { parseTimestamp } from '../parse';
-import { normalizeGlucoseValue } from '../normalize';
+import { markRowPartial, normalizeGlucoseValue } from '../normalize';
 import type {
   DeviceConnector,
   NormalizedRecord,
@@ -238,6 +238,7 @@ function parseWideFormat(
 
   dataRows.forEach((row, i) => {
     const rowNumber = i + 2;
+    const recordsBefore = records.length;
     const rawRow = row.join(',');
     const tsCell = iTimestamp >= 0 ? (row[iTimestamp] ?? '') : '';
     const ts = parseTimestamp(tsCell || null, { timezone: options.timezone, now: options.now });
@@ -322,6 +323,8 @@ function parseWideFormat(
         raw,
       });
     }
+
+    if (records.length > recordsBefore) markRowPartial(issues, rowNumber);
   });
 
   return { records, issues, rowsTotal: dataRows.length, detectedUnit: 'MGDL', warnings: [] };

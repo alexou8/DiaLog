@@ -86,7 +86,11 @@ const DUPLICATE_MESSAGE =
   'You already have a record at that time with the same value, so nothing was added. Change the time if this is a separate entry.';
 
 async function guardWrites(userId: string): Promise<RecordActionState | null> {
-  const limit = rateLimit(`write:${userId}`, RATE_LIMITS.write.limit, RATE_LIMITS.write.windowMs);
+  const limit = await rateLimit(
+    `write:${userId}`,
+    RATE_LIMITS.write.limit,
+    RATE_LIMITS.write.windowMs,
+  );
   return limit.ok
     ? null
     : {

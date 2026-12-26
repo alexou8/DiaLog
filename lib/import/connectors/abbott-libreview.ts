@@ -203,7 +203,10 @@ export const abbottLibreViewConnector: DeviceConnector = {
         glucoseCell = glucoseCellFor(iStripMgdl, iStripMmol);
       }
 
-      let producedSomething = false;
+      // True once the row has produced a record or its own issue. An implausible
+      // value used to fall through to the UNSUPPORTED_ROW catch-all as well, so
+      // one bad row was reported, and counted as rejected, twice.
+      let accountedFor = false;
 
       if ((recordType === '0' || recordType === '1' || recordType === '5') && glucoseCell !== '') {
         const normalized = normalizeGlucoseValue(Number(glucoseCell), unit);
@@ -214,6 +217,7 @@ export const abbottLibreViewConnector: DeviceConnector = {
             message: normalized.message ?? 'Invalid glucose value.',
             rawRow,
           });
+          accountedFor = true;
         } else {
           records.push({
             kind: 'glucose',
@@ -224,7 +228,7 @@ export const abbottLibreViewConnector: DeviceConnector = {
             externalId: undefined,
             raw,
           });
-          producedSomething = true;
+          accountedFor = true;
         }
       }
 
@@ -240,7 +244,7 @@ export const abbottLibreViewConnector: DeviceConnector = {
             carbsG: Number.isFinite(carbsG) ? carbsG : null,
             raw,
           });
-          producedSomething = true;
+          accountedFor = true;
         }
       }
 
@@ -255,7 +259,7 @@ export const abbottLibreViewConnector: DeviceConnector = {
             dose: rapid,
             raw,
           });
-          producedSomething = true;
+          accountedFor = true;
         }
         if (long !== '') {
           records.push({
@@ -265,15 +269,15 @@ export const abbottLibreViewConnector: DeviceConnector = {
             dose: long,
             raw,
           });
-          producedSomething = true;
+          accountedFor = true;
         }
         if (recordType === '4' && notes) {
           records.push({ kind: 'note', takenAt: ts.date, text: notes, raw });
-          producedSomething = true;
+          accountedFor = true;
         }
       }
 
-      if (!producedSomething) {
+      if (!accountedFor) {
         issues.push({
           rowNumber,
           code: 'UNSUPPORTED_ROW',

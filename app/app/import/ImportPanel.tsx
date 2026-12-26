@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { analyzeImportAction, commitImportAction, type ImportState } from '@/lib/actions/import';
 import { fileTooLargeMessage, MAX_IMPORT_BYTES, MAX_IMPORT_LABEL } from '@/lib/import/limits';
+import { nothingToAdd, type IssueGroup } from '@/lib/import/summary';
 import { Button, Callout, Card, CardHeader, Icon } from '@/components/ui';
 import { FormStatus } from '@/components/ui/form';
 
@@ -12,7 +13,7 @@ const ISSUE_EXPLANATIONS: Record<string, string> = {
   INVALID_TIMESTAMP: 'The date could not be understood.',
   FUTURE_TIMESTAMP: 'The date was in the future, which usually means the device clock was wrong.',
   MISSING_VALUE: 'The row had no reading in it.',
-  INVALID_VALUE: 'The value was not a number.',
+  INVALID_VALUE: 'The value was not a number DiaLog could use.',
   OUT_OF_RANGE: 'The value was outside the range a real reading can be.',
   UNKNOWN_UNIT: 'DiaLog could not tell whether the value was mmol/L or mg/dL.',
   UNSUPPORTED_ROW: 'This kind of row is not something DiaLog stores.',
@@ -108,10 +109,11 @@ export function ImportPanel() {
   const state = commit?.stage === 'committed' ? commit : analysis;
   const summary = state?.summary;
   const reviewed = analysis?.stage === 'reviewed' && commit?.stage !== 'committed';
-  // Offering "Import 0 records" when every row is already stored is a button
-  // that does nothing; say so instead.
+  // Offering "Import 0 records" would be a button that does nothing; say why
+  // there is nothing to add instead.
   const readyToImport = reviewed && (analysis?.summary?.rowsImported ?? 0) > 0;
-  const nothingNewToImport = reviewed && (analysis?.summary?.rowsImported ?? 0) === 0;
+  // Also after saving: another import may have stored the same records first.
+  const emptyResult = state?.ok && summary ? nothingToAdd(summary) : null;
 
   /**
    * Records the file picked in `input`. Shared by the change handler and the
@@ -266,7 +268,8 @@ export function ImportPanel() {
               </li>
               <li className="flex items-baseline justify-between gap-3 border-b border-line pb-2">
                 <span>
-                  <span aria-hidden="true">⊘ </span>Already in DiaLog, so skipped
+                  <span aria-hidden="true">⊘ </span>Already in DiaLog or repeated in this file, so
+                  skipped
                 </span>
                 <strong className="tabular-nums">{summary.rowsDuplicate}</strong>
               </li>
@@ -290,30 +293,14 @@ export function ImportPanel() {
               </div>
             ) : null}
 
-            {summary.issueGroups.length > 0 ? (
-              <details className="mt-4">
-                <summary className="cursor-pointer font-semibold text-brand-ink">
-                  See the rows that were not imported
-                </summary>
-                <div className="mt-3 space-y-3">
-                  {summary.issueGroups.map((group) => (
-                    <div key={group.code} className="rounded-lg border border-line p-3">
-                      <p className="font-medium">
-                        {group.count} {group.count === 1 ? 'row' : 'rows'}:{' '}
-                        {ISSUE_EXPLANATIONS[group.code] ?? group.code}
-                      </p>
-                      <ul className="mt-2 space-y-1 text-sm text-ink-muted">
-                        {group.examples.slice(0, 5).map((issue, index) => (
-                          <li key={index}>
-                            Row {issue.rowNumber}: {issue.message}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            ) : null}
+            <IssueList
+              title="See the rows that were not imported"
+              groups={summary.issueGroups.filter((group) => !group.partial)}
+            />
+            <IssueList
+              title="See the values left out of rows that are otherwise fine"
+              groups={summary.issueGroups.filter((group) => group.partial)}
+            />
 
             {state.preview && state.preview.length > 0 && commit?.stage !== 'committed' ? (
               <div className="mt-4">
@@ -337,16 +324,15 @@ export function ImportPanel() {
               </form>
             ) : null}
 
-            {nothingNewToImport ? (
+            {emptyResult ? (
               <div className="mt-6">
-                <Callout tone="info" icon="info" title="Nothing new to add">
-                  Every record in this file is already in DiaLog, so there is nothing to import.
-                  Your existing records have been left exactly as they were.
+                <Callout tone={emptyResult.tone} icon="info" title={emptyResult.title}>
+                  {emptyResult.message}
                 </Callout>
               </div>
             ) : null}
 
-            {commit?.stage === 'committed' ? (
+            {commit?.stage === 'committed' && !emptyResult ? (
               <div className="mt-6">
                 <Callout tone="positive" icon="ok" title="Saved">
                   Your readings are now in DiaLog. If this was the wrong file, you can undo the
@@ -366,5 +352,31 @@ export function ImportPanel() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function IssueList({ title, groups }: { title: string; groups: IssueGroup[] }) {
+  if (groups.length === 0) return null;
+  return (
+    <details className="mt-4">
+      <summary className="cursor-pointer font-semibold text-brand-ink">{title}</summary>
+      <div className="mt-3 space-y-3">
+        {groups.map((group) => (
+          <div key={group.code} className="rounded-lg border border-line p-3">
+            <p className="font-medium">
+              {group.count} {group.count === 1 ? 'row' : 'rows'}:{' '}
+              {ISSUE_EXPLANATIONS[group.code] ?? group.code}
+            </p>
+            <ul className="mt-2 space-y-1 text-sm text-ink-muted">
+              {group.examples.slice(0, 5).map((issue, index) => (
+                <li key={index}>
+                  Row {issue.rowNumber}: {issue.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }

@@ -124,14 +124,24 @@ renders `InsightCard`s (`lib/analytics/insights.ts`) gated by evidence grade.
 charts with accompanying `<table>` data alternatives
 (`components/charts/*`).
 
+### Running a personal experiment
+
+`app/app/experiments/` → `lib/actions/experiments.ts` →
+`lib/services/experiment-service.ts`. The person picks a habit from a closed list
+and a number of day pairs. The whole schedule is drawn at random and stored before
+the first day. Each day shows what to do and asks whether it was followed; no
+running result is computed. After the last day the result is calculated once and
+stored. The method and its limits are in [EXPERIMENTS.md](EXPERIMENTS.md).
+
 ### Asking the assistant
 
 `app/app/assistant/page.tsx` + `AssistantPanel.tsx` → `askAssistantAction`
-(`lib/actions/assistant.ts`). The prompt is built from the user's
-evidence-graded `AnalyticsResult`/`EvidenceBundle`, never from raw health
+(`lib/actions/assistant.ts`). The prompt holds the user's
+question as typed and their evidence-graded `EvidenceBundle`, never their stored
 records (see `docs/AI_ARCHITECTURE.md`). Provider resolution is explicit arg
 → `AI_PROVIDER` env → `local`, and falls back to the local deterministic
-provider if the configured one is unavailable. Every response passes Zod
+provider if the configured one is unavailable, or is external and the user has
+not consented. Every response passes Zod
 schema validation, the guardrails regex filter, and a grounding check before
 display.
 
@@ -156,16 +166,18 @@ logged to `AuditEvent` before the row that would identify the actor is gone.
 
 | Feature                                                                                                      | Status                                                                                                                                                              | Evidence                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public demo at `/demo`: real analytics and import code over synthetic data, no account                       | Implemented                                                                                                                                                         | `app/(marketing)/demo/`, `lib/demo/`                                                                                                                                 |
 | Manual logging: glucose, meal, exercise, sleep, medication, weight, blood pressure, hydration, mood, symptom | Implemented                                                                                                                                                         | `lib/actions/records.ts` (11 `add*Action` exports), one Zod schema per type in `lib/validation.ts`                                                                   |
 | Quick-log (freeform text → structured proposal)                                                              | Implemented                                                                                                                                                         | `lib/actions/assistant.ts:proposeQuickLogAction`, `app/app/quick-log/`                                                                                               |
 | Unit-aware glucose display (mg/dL ↔ mmol/L)                                                                 | Implemented                                                                                                                                                         | `lib/domain/units.ts` (`fromMgdl`/`toMgdl`, plausibility bounds), storage always mg/dL                                                                               |
 | Target-range classification, non-colour-only                                                                 | Implemented                                                                                                                                                         | `lib/domain/thresholds.ts` (five bands, verified to pair icon/label with colour per README; not independently re-verified line-by-line here)                         |
-| File import: LibreView, Nightscout, Apple Health, Omron, DiaLog legacy CSV, generic CSV/JSON/XML             | Implemented                                                                                                                                                         | `lib/import/connectors/registry.ts` `CONNECTORS` array (9 connectors)                                                                                                |
+| File import: LibreView, Optium Neo, Nightscout, Apple Health, Omron, DiaLog legacy CSV, generic CSV/JSON/XML | Implemented                                                                                                                                                         | `lib/import/connectors/registry.ts` `CONNECTORS` array (9 connectors)                                                                                                |
 | Two-stage import (preview → commit)                                                                          | Implemented                                                                                                                                                         | `lib/actions/import.ts:analyzeImportAction` / `commitImportAction`                                                                                                   |
 | Import dedupe (re-import is a no-op)                                                                         | Implemented                                                                                                                                                         | `lib/domain/dedupe.ts`, `lib/import/dedupe.ts`, `ImportBatch`/`ImportIssue` models                                                                                   |
 | Import undo                                                                                                  | Implemented                                                                                                                                                         | `lib/actions/import.ts:undoImportAction`                                                                                                                             |
 | Live device sync (Bluetooth / vendor OAuth)                                                                  | Not built                                                                                                                                                           | No connector performs network I/O; all take a parsed file (`lib/import/types.ts`)                                                                                    |
 | Evidence-graded analytics (stats, associations, anomalies, trend, clustering, feature importance)            | Implemented                                                                                                                                                         | `lib/analytics/engine.ts` orchestrating `glucose`, `associations`, `stats`, `ml/*`; grading in `lib/domain/evidence.ts`                                              |
+| Personal experiments: randomised pairs of days, exact test, supported / not supported / inconclusive         | Implemented                                                                                                                                                         | `lib/experiments/`, `lib/services/experiment-service.ts`, `app/app/experiments/`; method in `docs/EXPERIMENTS.md`                                                    |
 | Insights dashboard / reports with charts + table alternative                                                 | Implemented                                                                                                                                                         | `app/app/insights/page.tsx`, `app/app/reports/page.tsx`, `components/charts/*`                                                                                       |
 | `Insight` DB model (persisted insight rows)                                                                  | Not built                                                                                                                                                           | `Insight` model exists in `prisma/schema.prisma:539` with zero read/write call sites in `lib/`, `app/` — `InsightCard`s are computed per-request and never persisted |
 | AI assistant Q&A                                                                                             | Implemented                                                                                                                                                         | `lib/actions/assistant.ts:askAssistantAction`, local/Anthropic/OpenAI providers under `lib/ai/providers/`                                                            |
@@ -221,10 +233,11 @@ Derived from what the code actually enforces, not aspirational rules.
   (`lib/analytics/`) returns `null` for undefined results, per CLAUDE.md and
   consistent with the evidence-grading contract (not independently
   re-derived from source here).
-- **The AI layer never receives raw health records.** Prompts are built
-  exclusively from the evidence-graded `AnalyticsResult`/`EvidenceBundle`;
-  free-text user notes are redacted (`lib/ai/redact.ts`) before reaching any
-  `isExternal: true` provider without consent.
+- **The AI layer never receives stored health records.** What it sees of the
+  record is the evidence-graded `EvidenceBundle`. Text the user types for it (a
+  question, a quick-log entry) is passed word for word. Neither reaches an
+  `isExternal: true` provider without that user's consent; the local provider
+  answers instead (`lib/ai/provider.ts`).
 - **AI responses cannot contain dosing instructions.** Every response is
   checked against `lib/ai/guardrails.ts`'s regex filters and a grounding
   check before the user sees it; a match substitutes a safe template.
@@ -249,8 +262,9 @@ of the definition of done for UI changes, not an optional pass.
 **Privacy and security.** Passwords are bcrypt-hashed
 (`lib/auth/password.ts`); sessions are signed JWT cookies
 (`lib/auth/session.ts`, `jose`), requiring `AUTH_SECRET` ≥ 32 chars and
-failing closed otherwise. Health data never leaves the app for the AI layer
-unless it has been evidence-graded/redacted first (§6). Exports and account
+failing closed otherwise. With the default local provider no health data leaves the app. With an external
+provider and the user's consent, computed findings that cover at least 5 records and the text they type are
+sent; stored records are not (§6). Exports and account
 deletion are scoped strictly to the authenticated user and written to
 `AuditEvent`. See `docs/SECURITY.md`.
 
@@ -261,10 +275,9 @@ response time scales with the user's own record count computed on each load
 was found in the code (absence checked, not exhaustively).
 
 **Rate limiting.** Auth, import, AI, and account-deletion actions are
-rate-limited via `lib/auth/rate-limit.ts`. This limiter is in-memory and
-scoped to a single server instance — it does not coordinate across multiple
-instances/regions (stated directly in code comments and consistent with
-README's "No multi-region shared rate limiting").
+rate-limited via `lib/auth/rate-limit.ts`. The counts are kept in Postgres, so
+all server instances share them, and an attempt is refused when the database
+cannot be reached.
 
 **Browser / PWA support.** Ships an installable PWA shell
 (`public/manifest.json` (inferred from `public/sw.js` referencing manifest
@@ -295,9 +308,6 @@ health data — so the app opens instantly offline to a dedicated offline page
 - **No multi-user accounts** — one login maps to exactly one person's data.
 - **French translation is chrome-only** — page bodies are English-only; the
   app states this rather than silently mixing languages.
-- **Rate limiter is per-instance, in-memory** — does not coordinate across
-  multiple server processes or regions, so its effective limit is looser than
-  configured under horizontal scaling.
 - **No live device sync of any kind** — every device/vendor path is a
   user-initiated file import; see `docs/DEVICE_INTEGRATIONS.md` for which
   vendors have genuine live APIs (e.g. Dexcom, Nightscout) that are
@@ -323,7 +333,6 @@ directions the current architecture does not preclude, not a roadmap.
   where only file import exists today.
 - Care-team sharing or a read-only clinician view.
 - Full-body (not just chrome) French localization, or additional languages.
-- Distributed/shared rate limiting for multi-instance deployments.
 - Promoting relevant pieces of the `ml/` research pipeline into the
   production analytics path, if and when their outputs can be evidence-graded
   to the same standard as `lib/analytics/`.

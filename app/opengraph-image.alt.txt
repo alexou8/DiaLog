@@ -1,1 +1,1 @@
-DiaLog: your glucose data, finally in plain language. Evidence-graded patterns from your own readings.
+DiaLog: does this habit work for me, and how sure can I be? Small randomised experiments on your own glucose readings.

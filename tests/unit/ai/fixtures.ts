@@ -33,6 +33,10 @@ export function makeBundle(overrides: Partial<EvidenceBundle> = {}): EvidenceBun
       coverageDays: 84,
       skippedAnalyses: [],
     },
+    shareable: {
+      summary: { average: { value: 142, records: 310 } },
+      findings: { 'finding-1': [] },
+    },
     ...overrides,
   };
 }

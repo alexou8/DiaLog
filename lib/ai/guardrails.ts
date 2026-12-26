@@ -5,7 +5,12 @@
  * unit-testable. `lib/ai/pipeline.ts` is the only caller in production code.
  */
 import { AssistantAnswerSchema, type AssistantAnswer, type ConfidenceLevel } from './schemas';
-import type { EvidenceBundle, Finding } from './types';
+import type { Finding } from './types';
+
+/** What an answer is checked against: the findings its writer was given, and no others. */
+export interface AnswerEvidence {
+  findings: readonly Pick<Finding, 'id' | 'evidenceLevel'>[];
+}
 
 export interface GuardrailResult<T> {
   ok: boolean;
@@ -371,7 +376,7 @@ export const LIMITED_EVIDENCE_CAVEAT =
  */
 export function enforceGrounding(
   answer: AssistantAnswer,
-  bundle: EvidenceBundle,
+  bundle: AnswerEvidence,
 ): GuardrailResult<AssistantAnswer> {
   const notes: string[] = [];
   const validIds = new Set(bundle.findings.map((f) => f.id));
@@ -426,7 +431,7 @@ export const EVIDENCE_TO_CONFIDENCE: Record<Finding['evidenceLevel'], Confidence
  */
 export function enforceConfidenceCap(
   answer: AssistantAnswer,
-  bundle: EvidenceBundle,
+  bundle: AnswerEvidence,
 ): GuardrailResult<AssistantAnswer> {
   const notes: string[] = [];
   const byId = new Map(bundle.findings.map((f) => [f.id, f]));
@@ -472,7 +477,7 @@ export function enforceConfidenceCap(
 /** If every finding in the bundle is INSUFFICIENT, force notEnoughData: true regardless of the model's claim. */
 export function enforceClaimConsistency(
   answer: AssistantAnswer,
-  bundle: EvidenceBundle,
+  bundle: AnswerEvidence,
 ): GuardrailResult<AssistantAnswer> {
   const allInsufficient =
     bundle.findings.length === 0 ||
@@ -510,7 +515,7 @@ export interface ApplyGuardrailsResult {
  */
 export function applyAssistantAnswerGuardrails(
   json: unknown,
-  bundle: EvidenceBundle,
+  bundle: AnswerEvidence,
 ): ApplyGuardrailsResult {
   const notes: string[] = [];
 

@@ -26,18 +26,18 @@ import { createResetToken, hashResetToken, signResetProof } from '@/lib/auth/pas
 import { takeCapturedEmails } from '@/lib/email/providers/console';
 import { verifyPassword } from '@/lib/auth/password';
 import { signSession, verifySession } from '@/lib/auth/session';
-import { RATE_LIMITS, pruneRateLimits } from '@/lib/auth/rate-limit';
+import { RATE_LIMITS } from '@/lib/auth/rate-limit';
 import { createTestUser, deleteTestUser, prisma } from './test-helpers';
 
 const ORIGIN = 'http://localhost:3100';
 const NEXT_PASSWORD = 'new-recovery-password-2026';
 const ids: string[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
   afterTasks.length = 0;
   vi.stubEnv('EMAIL_PROVIDER', 'console');
   vi.stubEnv('NEXT_PUBLIC_APP_URL', ORIGIN);
-  pruneRateLimits(Infinity);
+  await prisma.rateLimitBucket.deleteMany();
   takeCapturedEmails();
 });
 afterEach(async () => {

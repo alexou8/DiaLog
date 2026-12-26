@@ -12,12 +12,13 @@
 5. `npm run db:seed` to populate the demo account (`demo@dialog.health` / `demo-account-2026`) with three months of synthetic data.
 6. `npm run dev` and visit `http://localhost:3000`.
 
-See the README's [Quick start](../README.md#quick-start) for the same steps with more explanation.
+See the README's [Quick start](../README.md#quick-start) for the short version, and
+[DEVELOPMENT.md](DEVELOPMENT.md) for scripts and test databases.
 
 ## Environment variables
 
 The canonical list. `.env.example` carries the same names with comments; the
-README and AGENTS.md summarise this table rather than restate it.
+DEVELOPMENT.md and AGENTS.md summarise this table rather than restate it.
 
 | Variable                                                                 | Status                                  | Notes                                                                                                                                                                                                                                                                           |
 | ------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -107,6 +108,8 @@ CI replays the migrations twice over: the integration job runs `prisma migrate d
 `prisma/schema.prisma` declares two connection strings on the `datasource` block: `url = env("DATABASE_URL")` and `directUrl = env("DIRECT_DATABASE_URL")`. Migrations always run against `directUrl` — see the pooled-vs-direct explanation below.
 
 ## Deploying to Vercel, step by step
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Falexou8%2FDiaLog&env=DATABASE_URL,DIRECT_DATABASE_URL,AUTH_SECRET&envDescription=DATABASE_URL%20and%20DIRECT_DATABASE_URL%20are%20PostgreSQL%20connection%20strings%3B%20AUTH_SECRET%20is%20a%2032%2B%20character%20random%20value%20used%20to%20sign%20session%20cookies&project-name=dialog&repository-name=dialog)
 
 1. **Provision Postgres.** Use any managed Postgres provider that gives you both a pooled and a direct connection string (Vercel Postgres, Neon, Supabase, and Railway all do). If your provider only exposes one connection string, put the same value in both `DATABASE_URL` and `DIRECT_DATABASE_URL` — it will work, but you lose the benefit of connection pooling under load, since Vercel's serverless functions each open their own connection.
 2. **Set environment variables** on the Vercel project (Project Settings → Environment Variables): `DATABASE_URL` (pooled), `DIRECT_DATABASE_URL` (direct/non-pooled), `AUTH_SECRET` (a fresh, high-entropy value — never reuse a development one), and optionally `AI_PROVIDER`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`/`OPENAI_API_KEY`/`OPENAI_MODEL`/`NEXT_PUBLIC_APP_URL`. Set them for the Production environment, and for Preview if you want preview deploys to hit a database (see step 4 for what that implies).

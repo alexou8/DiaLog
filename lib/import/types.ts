@@ -71,6 +71,17 @@ export interface WeightRecord extends BaseRecord {
   externalId?: string;
 }
 
+export interface BloodPressureRecord extends BaseRecord {
+  kind: 'bloodPressure';
+  /** mmHg. */
+  systolic: number;
+  /** mmHg. */
+  diastolic: number;
+  /** Beats per minute, when the monitor recorded it. */
+  pulse?: number | null;
+  externalId?: string;
+}
+
 export interface NoteRecord extends BaseRecord {
   kind: 'note';
   text: string;
@@ -84,6 +95,7 @@ export type NormalizedRecord =
   | ExerciseRecord
   | SleepRecord
   | WeightRecord
+  | BloodPressureRecord
   | NoteRecord;
 
 export type RowIssueCode =
@@ -102,6 +114,8 @@ export interface RowIssue {
   code: RowIssueCode;
   message: string;
   rawRow?: string;
+  /** The row was still saved: only this value was left out. Never counted as a rejected row. */
+  partial?: true;
 }
 
 export interface ParseResult {

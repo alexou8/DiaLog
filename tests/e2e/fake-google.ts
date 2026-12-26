@@ -17,8 +17,9 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { SignJWT, exportJWK, generateKeyPair, type JWK } from 'jose';
+import { FAKE_GOOGLE_PORT } from './ports';
 
-const PORT = Number(process.env.FAKE_GOOGLE_PORT ?? 3210);
+const PORT = FAKE_GOOGLE_PORT;
 const ISSUER = `http://127.0.0.1:${PORT}`;
 const KEY_ID = 'fake-google-key';
 

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { assertNoSeriousViolations } from './axe';
 import { DEMO_EMAIL, TEST_PASSWORD, signIn, signOut, uniqueEmail } from './helpers';
 
 test.describe('sign up and onboarding', () => {
@@ -14,6 +15,10 @@ test.describe('sign up and onboarding', () => {
     await page.getByRole('button', { name: 'Create account' }).click();
 
     await expect(page).toHaveURL(/\/app\/onboarding/);
+    // The accessibility matrix signs in as an onboarded account, which is never
+    // shown this page, so it is checked here (see axe-routes.ts).
+    await page.waitForLoadState('networkidle');
+    await assertNoSeriousViolations(page, '/app/onboarding');
 
     // Fill the onboarding form explicitly (name, unit, condition, timezone, goals).
     await page.getByLabel('What should we call you?').fill('Ada');
