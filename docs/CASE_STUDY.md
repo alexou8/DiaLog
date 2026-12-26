@@ -107,13 +107,16 @@ cookies, and it may only be written from a route handler.
 `tests/unit/auth/session-revocation.test.ts` scans the source text of
 `lib/actions/` and fails the build if a Server Action writes that column.
 
-**Reasoning.** This is a scar. An earlier version put revocation in a Server
-Action, and a revoked device hit `ERR_TOO_MANY_REDIRECTS` and could never
-recover on its own — the users locked out were exactly the ones who had just
-pressed "sign out everywhere" because they thought their account was
-compromised. The rule that came out of it is written in `docs/SECURITY.md`: _an
-unverifiable token may be used to deny access to a protected route, never to
-deny access to the recovery page._
+**Reasoning.** This is a scar. Revoking sessions also revokes the one making the
+request. When a password change did that from a Server Action, the browser threw
+the result away in 6 of 10 tries, and the person never learned whether the
+password had changed.
+
+Fixing that exposed a second bug, in the middleware. A device signed out from
+elsewhere hit `ERR_TOO_MANY_REDIRECTS` and could not reach the sign-in page. The
+rule that came out of it is written in `docs/SECURITY.md`: _an unverifiable token
+may be used to deny access to a protected route, never to deny access to the
+recovery page._
 
 **Rejected alternative.** A code comment. Comments do not fail builds.
 
