@@ -17,7 +17,9 @@ run in your browser over invented evenings.
 
 - **An experiment, not a correlation.** A random draw decides which days are habit
   days. The plan is fixed before the first day, no score is shown while it runs,
-  and the answer is supported, not supported or inconclusive.
+  and the answer is supported, not supported or inconclusive. Simulated with 8
+  pairs of days, it reported an effect that wasn't there 2% of the time, found a
+  1 mmol/L drop 62% of the time and a 1.7 mmol/L drop 91%.
   [Method and limits](docs/EXPERIMENTS.md) ·
   [`lib/experiments/`](lib/experiments) ·
   [simulation tests](tests/unit/experiments/statistics.test.ts)

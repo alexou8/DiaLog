@@ -48,18 +48,17 @@ export function ExperimentDemo({
   const counts = tally[`${effect}-${blocks}`];
 
   return (
-    <section aria-labelledby="experiment" className="mt-10">
+    <section aria-labelledby="experiment" className="mt-6 sm:mt-10">
       <h2 id="experiment" className="text-xl font-bold sm:text-2xl">
         Run an experiment on {blocks * 2} invented evenings
       </h2>
       <p className="dl-measure mt-3 text-ink-muted">
-        Days come in pairs: one with a short walk after dinner, one without, in an order drawn at
-        random before the first day. You decide what the walk really does. The analysis is not told.
+        You decide the truth. The analysis is not told.
       </p>
 
-      <div className="mt-6 grid gap-5 rounded-[var(--radius-card)] border border-line bg-surface p-5 sm:p-6 md:grid-cols-[1fr_auto_auto] md:items-end">
+      <div className="mt-4 grid gap-5 rounded-[var(--radius-card)] border border-line bg-surface p-5 sm:p-6 md:grid-cols-[1fr_auto_auto] md:items-end">
         <Choice
-          legend="What the walk really does"
+          legend="What a walk after dinner really does"
           options={DEMO_EFFECTS}
           value={effect}
           label={effectLabel}
@@ -79,6 +78,10 @@ export function ExperimentDemo({
           Run it again
         </Button>
       </div>
+      <p className="dl-measure mt-3 text-sm text-ink-muted">
+        Days come in pairs, one with the walk and one without, in an order drawn at random before
+        the first day.
+      </p>
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <div>

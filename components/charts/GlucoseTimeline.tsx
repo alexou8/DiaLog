@@ -89,9 +89,16 @@ function classifyTone(band: BandId): GlucoseBand['tone'] {
 /** The shape key, drawn with the same marks as the chart. */
 function ShapeLegend({ present, markers }: { present: Set<BandId>; markers: boolean }) {
   const bands = allBands().filter((band) => present.has(band.id));
-  if (bands.length === 0 && !markers) return null;
   return (
     <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm" aria-label="Chart key">
+      {/* Named here and not on the band itself, where readings ran through it. */}
+      <li className="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="h-[1em] w-[1.4em] border border-dashed border-positive bg-positive-soft"
+        />
+        Your target range
+      </li>
       {bands.map((band) => (
         <li key={band.id} className="flex items-center gap-2">
           <svg
@@ -127,8 +134,8 @@ function ShapeLegend({ present, markers }: { present: Set<BandId>; markers: bool
 }
 
 /**
- * Glucose over time with the user's target range drawn as a labelled band.
- * Every status has its own point shape (see PointMark), with a key below.
+ * Glucose over time with the user's target range drawn as a band. Every
+ * status has its own point shape (see PointMark). The key below names both.
  */
 export function GlucoseTimeline({
   points,
@@ -178,13 +185,16 @@ export function GlucoseTimeline({
 
   const classified = sorted.map((p) => classifyGlucose(p.valueMgdl, range));
   const present = new Set(classified.map((band) => band.id));
+  // In en-CA a time already ends in a full stop ("5:15 p.m."), so the sentence
+  // must not add a second one.
+  const lastStamp = sorted.length > 0 ? stampFmt.format(sorted[sorted.length - 1]!.takenAt) : '';
   const inRange = classified.filter((band) => band.id === 'in-range').length;
   const summary =
     sorted.length === 0
       ? 'No readings in this period.'
-      : `${sorted.length} readings between ${stampFmt.format(sorted[0]!.takenAt)} and ${stampFmt.format(
-          sorted[sorted.length - 1]!.takenAt,
-        )}. ${inRange} of ${sorted.length} were inside your target range of ${formatGlucose(
+      : `${sorted.length} readings between ${stampFmt.format(sorted[0]!.takenAt)} and ${lastStamp}${
+          lastStamp.endsWith('.') ? '' : '.'
+        } ${inRange} of ${sorted.length} were inside your target range of ${formatGlucose(
           range.lowMgdl,
           unit,
           locale,
@@ -312,15 +322,6 @@ export function GlucoseTimeline({
             />
           </svg>
 
-          <AxisLabel
-            x="0.5em"
-            y={`calc(${pct(y(highU), H)} + 0.4em)`}
-            align="start"
-            vAlign="top"
-            className="font-medium text-positive"
-          >
-            Your target range
-          </AxisLabel>
           {markers.map((m, i) => (
             <AxisLabel
               key={i}

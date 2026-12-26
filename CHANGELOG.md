@@ -3,6 +3,19 @@
 What changed for people who use or run DiaLog. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- On a phone, the demo's controls are on the first screen instead of below it.
+
+### Fixed
+
+- The glucose chart's "Your target range" label sat on top of the readings. It
+  is in the chart key now.
+- The sentence under that chart ended in two full stops when the last time
+  ended in "p.m.".
+
 ## 1.1.0 - 2026-12-25
 
 The first version to be tagged. `package.json` said 1.0.0 before it, with no

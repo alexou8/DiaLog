@@ -39,9 +39,9 @@ fixed here, and the honest baseline-relative results.
 
 ## Setup
 
-Python **3.11 to 3.13** (`requires-python` in `pyproject.toml`). CI runs 3.11;
-3.13 was verified by hand. 3.14 is not supported: the pinned numpy, pandas and
-scikit-learn publish no 3.14 wheels. Every dependency in `requirements.txt` is
+Python **3.11 to 3.13** (`requires-python` in `pyproject.toml`). CI tests
+the oldest and the newest of those. 3.14 is not supported: the pinned pandas has
+no 3.14 wheel. Every dependency in `requirements.txt` is
 pinned, test tooling included.
 
 ```bash

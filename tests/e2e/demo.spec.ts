@@ -56,6 +56,15 @@ test.describe('public demo', () => {
     await expect(scene.getByRole('radio', { name: '2.0 mmol/L smaller rise' })).toBeChecked();
   });
 
+  test('the demo controls are on the first screen of a phone', async ({ page }) => {
+    // What an iPhone 13 shows with the browser's own bars open.
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.goto('/demo');
+    const controls = page.getByRole('group', { name: 'What a walk after dinner really does' });
+    const box = (await controls.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(664);
+  });
+
   test('an experiment comes out supported or inconclusive, and says why', async ({ page }) => {
     await page.goto('/demo');
     const scene = page.getByRole('region', {

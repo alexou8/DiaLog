@@ -1,7 +1,7 @@
-# Runtime. numpy/pandas/scikit-learn are pinned to the first releases that ship
-# CPython 3.13 wheels (numpy 2.1, pandas 2.2.3, scikit-learn 1.5.2). The earlier
-# pins (numpy 2.0.1, pandas 2.2.2) had none, so `pip install -r requirements.txt`
-# tried to compile pandas from source on 3.13 and failed.
+# Runtime. Every pin needs a wheel for each Python that pyproject.toml claims
+# (3.11 to 3.13); without one, pip compiles from source and usually fails. CI
+# installs these on the oldest and the newest. pandas 2.2.3 has no 3.14 wheel,
+# which is what sets the upper limit.
 pandas==2.2.3
 numpy==2.4.6
 scikit-learn==1.9.1
