@@ -17,9 +17,10 @@ run in your browser over invented evenings.
 
 - **An experiment, not a correlation.** A random draw decides which days are habit
   days. The plan is fixed before the first day, no score is shown while it runs,
-  and the answer is supported, not supported or inconclusive. Simulated with 8
-  pairs of days, it reported an effect that wasn't there 2% of the time, found a
-  1 mmol/L drop 62% of the time and a 1.7 mmol/L drop 91%.
+  and the answer is supported, not supported or inconclusive. Simulated on one
+  invented person with 8 pairs of days, all measured, it reported an effect that
+  wasn't there 2% of the time, found a 1 mmol/L drop 62% of the time and a 1.7
+  mmol/L drop 91%.
   [Method and limits](docs/EXPERIMENTS.md) ·
   [`lib/experiments/`](lib/experiments) ·
   [simulation tests](tests/unit/experiments/statistics.test.ts)
@@ -96,9 +97,9 @@ no server round trip.
   stilted sentence. A miss could put dosing advice in front of a patient. The
   asymmetry is written into the tests for
   [`lib/ai/guardrails.ts`](lib/ai/guardrails.ts).
-- **A test guards where session revocation may happen.** Revoking from a Server
-  Action once caused a redirect loop that locked out the very users who had just
-  signed out everywhere, so
+- **A test guards where session revocation may happen.** Changing a password
+  revokes every session, including the one making the request. Done in a Server
+  Action, the result was thrown away in 6 of 10 tries, so
   [a test](tests/unit/auth/session-revocation.test.ts) now fails if one tries.
 - **Imports are idempotent by construction.** Each record's key is derived from
   its content, and the database enforces that it is unique per user.
