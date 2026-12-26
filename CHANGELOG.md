@@ -13,6 +13,8 @@ What changed for people who use or run DiaLog. Versions follow
 
 - The glucose chart's "Your target range" label sat on top of the readings. It
   is in the chart key now.
+- On a slow device, opening a form from the Add or More panel could take focus
+  away from the field you had started typing in.
 - The sentence under that chart ended in two full stops when the last time
   ended in "p.m.".
 

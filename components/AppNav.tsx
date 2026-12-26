@@ -119,7 +119,8 @@ export function SideNav({ dict }: { dict: Dictionary }) {
  * is right after Escape or the close button. After following a link it is
  * not: the page has changed, and a keyboard or screen-reader user would land
  * back on "More" or "Log" in the bar instead of on what they asked to see. So
- * a followed link sends focus to the new page's main region instead.
+ * a followed link sends focus to the new page's main region instead, unless
+ * the page has already put it somewhere inside.
  */
 function useSheetLinkFocus() {
   const followed = useRef(false);
@@ -131,7 +132,10 @@ function useSheetLinkFocus() {
       if (!followed.current) return;
       followed.current = false;
       event.preventDefault();
-      document.getElementById('main')?.focus();
+      const main = document.getElementById('main');
+      // The sheet closes after its animation. A page that was ready sooner may
+      // have put focus in its first field, with someone already typing there.
+      if (!main?.contains(document.activeElement)) main?.focus();
     },
   };
 }

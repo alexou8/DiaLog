@@ -62,8 +62,13 @@ test.describe('public demo', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/demo');
     const controls = page.getByRole('group', { name: 'What a walk after dinner really does' });
-    const box = (await controls.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(844);
+    // Polled, because hydration replaces the prerendered controls.
+    await expect
+      .poll(async () => {
+        const box = await controls.boundingBox();
+        return box ? box.y + box.height : Infinity;
+      })
+      .toBeLessThanOrEqual(844);
   });
 
   test('an experiment comes out supported or inconclusive, and says why', async ({ page }) => {
