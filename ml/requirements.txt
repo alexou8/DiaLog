@@ -2,7 +2,7 @@
 # (3.11 to 3.13); without one, pip compiles from source and usually fails. CI
 # installs these on the oldest and the newest. pandas 2.2.3 has no 3.14 wheel,
 # which is what sets the upper limit.
-pandas==2.2.3
+pandas==3.1.2
 numpy==2.4.6
 scikit-learn==1.9.1
 joblib==1.6.0
