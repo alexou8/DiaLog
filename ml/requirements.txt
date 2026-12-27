@@ -12,4 +12,4 @@ python-dateutil==2.9.0.post0
 # its own; Dependabot (.github/dependabot.yml) proposes bumps weekly.
 pytest==9.2.0
 pytest-cov==7.1.0
-hypothesis==6.170.13
+hypothesis==6.178.0
